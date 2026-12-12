@@ -1765,6 +1765,9 @@ DEVICE_COUNTS = [420, 300, 220, 160]
 
 def seed_devices(db: Session, parks: list, buildings: list) -> list:
     rows = []
+    # 维保日期用独立随机源：全局 random 的调用次数不能变，否则后续工单/安全/财务
+    # 等演示数字都会整体漂移（这些数字已用于汇报材料）。
+    maint_rng = random.Random(20261212)
     for idx, park in enumerate(parks):
         count = DEVICE_COUNTS[idx] if idx < len(DEVICE_COUNTS) else 150
         bids = [b for b in buildings if b.park_id == park.id] or buildings
@@ -1774,7 +1777,15 @@ def seed_devices(db: Session, parks: list, buildings: list) -> list:
             health = random.uniform(55, 99)
             if random.random() < 0.12:
                 health = random.uniform(22, 55)
-            last_ins = TODAY - dt.timedelta(days=random.randint(1, 200))
+            # 保留原随机调用以维持全局随机序列，但不再用它定日期。
+            # 原写法「上次巡检 = 1~200 天前」对 30/90 天周期的设备几乎必然逾期，
+            # 导致约 32% 设备显示维保逾期，不符合正常运营水平。
+            random.randint(1, 200)
+            if maint_rng.random() < 0.05:
+                days_since = cycle + maint_rng.randint(1, min(60, cycle))  # 约 5% 真实逾期
+            else:
+                days_since = maint_rng.randint(1, cycle)
+            last_ins = TODAY - dt.timedelta(days=days_since)
             next_main = last_ins + dt.timedelta(days=cycle)
             status = "RUNNING"
             if health < 35:

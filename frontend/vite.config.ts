@@ -33,6 +33,22 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    chunkSizeWarningLimit: 2400,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        // 大依赖单独成包：页面改动不会让这些包的哈希变化，浏览器可长期缓存。
+        // 图表库只在用到图表的页面加载时才下载，不进登录页首屏。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('echarts') || id.includes('zrender')) return 'vendor-echarts'
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+            return 'vendor-react'
+          }
+          // 其余依赖不强行归包：手工兜底成一个 vendor 包会与 vendor-react 互相引用，
+          // 产生循环分包（构建告警 Circular chunk），交给 Rollup 按引用关系自动分配。
+          return undefined
+        },
+      },
+    },
   },
 })

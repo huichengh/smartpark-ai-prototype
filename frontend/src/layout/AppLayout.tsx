@@ -4,7 +4,7 @@
  * 顶栏的园区切换器把当前园区写入 AuthContext，
  * 各页面统一通过 useParkQuery() 取用，避免每个页面各自维护一份筛选状态。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Bell,
@@ -19,7 +19,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { NAV_GROUPS, NAV_ITEMS, findNav } from '@/config/nav'
 import { notificationApi, systemApi } from '@/api/modules'
-import { cx, DemoBadge } from '@/components/ui'
+import { cx, DemoBadge, Loading } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useToasts } from '@/hooks/useAsync'
 
@@ -393,7 +393,10 @@ export function AppLayout() {
         className="relative flex-1 overflow-y-auto px-4 py-5 lg:px-6"
         style={{ zIndex: 0 }}
       >
-          <Outlet />
+          {/* 页面按路由拆包：首次进入某页时在正文区显示加载占位，侧边栏与顶栏保持不动 */}
+          <Suspense fallback={<Loading text="页面加载中…" />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

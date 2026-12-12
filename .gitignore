@@ -50,6 +50,9 @@ backend/data/*.sqlite3
 tools/e2e/*.json
 tools/e2e/*.out
 
+# 源码打包产物（tools/pack_project.py 生成），不入库
+*.zip
+
 # ------------------------------------------------ 编辑器 / 系统
 .idea/
 .vscode/

@@ -269,6 +269,8 @@ export default function AiAgent() {
   const canAi = can('ai', 'AI')
 
   const catalog = useAsync(() => agentApi.agents(), [])
+  // 当前 AI 运行模式：线上为不暴露密钥使用规则模式，必须让看的人知道回答不是大模型生成的
+  const llm = useAsync(() => agentApi.llmStatus(), [])
   const insight = useAsync(() => agentApi.dailyInsight(activeParkId), [activeParkId], {
     enabled: tab === 'insight',
   })
@@ -350,6 +352,25 @@ export default function AiAgent() {
           ) : null
         }
       />
+
+      {/* AI 运行模式说明：数据来自 /agent/llm/status，不在前端假定 */}
+      {llm.data && (() => {
+        const s: AnyRow = llm.data
+        const live = s.enabled && s.reachable
+        const tone = live ? 'ok' : s.enabled ? 'warn' : 'info'
+        const label = live ? '大模型模式' : s.enabled ? '大模型不可达 · 已回落规则' : '规则模式'
+        const text = live
+          ? `问答由大模型（${s.model ?? '未知模型'}）调用后端工具取数后组织语言；所有数字仍由后端计算，并经过数字溯源校验。`
+          : s.enabled
+            ? `已配置大模型但当前连接失败，问答自动回落到规则引擎。${s.error ? `原因：${s.error}` : ''}`
+            : '当前回答由规则引擎按意图路由生成，不是大模型生成；数字同样来自后端实时计算。本地接入大模型后此处会自动切换。'
+        return (
+          <div className="flex flex-wrap items-start gap-3 rounded-card border border-white/8 bg-panel-grad px-4 py-3 shadow-glass backdrop-blur-[14px]">
+            <Tag tone={tone}>{label}</Tag>
+            <p className="flex-1 text-xs leading-relaxed text-slate-300">{text}</p>
+          </div>
+        )
+      })()}
 
       {/* 权限模型（由后端下发） */}
       {Object.keys(permModel).length > 0 && (

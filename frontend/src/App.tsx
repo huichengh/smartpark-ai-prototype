@@ -9,31 +9,34 @@ import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { AppLayout } from '@/layout/AppLayout'
 import { Loading, ErrorState, Panel } from '@/components/ui'
 import { ApiException } from '@/api/client'
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 
+// 登录页是首屏，保持同步加载；其余页面按路由拆包，进入时再下载，
+// 避免公网首次访问要先下完全部 22 个页面和图表库（原单包约 1.6MB）。
+// 加载占位（Suspense）放在 AppLayout 的 <Outlet> 外层，切页时侧边栏不闪。
 import Login from '@/pages/Login'
-import Dashboard from '@/pages/Dashboard'
-import Twin from '@/pages/Twin'
-import Space from '@/pages/Space'
-import Leasing from '@/pages/Leasing'
-import Enterprise from '@/pages/Enterprise'
-import Contracts from '@/pages/Contracts'
-import Operating from '@/pages/Operating'
-import Finance from '@/pages/Finance'
-import Projects from '@/pages/Projects'
-import ProjectDetail from '@/pages/ProjectDetail'
-import Operations from '@/pages/Operations'
-import Energy from '@/pages/Energy'
-import Safety from '@/pages/Safety'
-import Parking from '@/pages/Parking'
-import Meeting from '@/pages/Meeting'
-import Approval from '@/pages/Approval'
-import AiAgent from '@/pages/AiAgent'
-import DataCenter from '@/pages/DataCenter'
-import Report from '@/pages/Report'
-import Notification from '@/pages/Notification'
-import Audit from '@/pages/Audit'
-import System from '@/pages/System'
+const Dashboard = lazy(() => import('@/pages/Dashboard'))
+const Twin = lazy(() => import('@/pages/Twin'))
+const Space = lazy(() => import('@/pages/Space'))
+const Leasing = lazy(() => import('@/pages/Leasing'))
+const Enterprise = lazy(() => import('@/pages/Enterprise'))
+const Contracts = lazy(() => import('@/pages/Contracts'))
+const Operating = lazy(() => import('@/pages/Operating'))
+const Finance = lazy(() => import('@/pages/Finance'))
+const Projects = lazy(() => import('@/pages/Projects'))
+const ProjectDetail = lazy(() => import('@/pages/ProjectDetail'))
+const Operations = lazy(() => import('@/pages/Operations'))
+const Energy = lazy(() => import('@/pages/Energy'))
+const Safety = lazy(() => import('@/pages/Safety'))
+const Parking = lazy(() => import('@/pages/Parking'))
+const Meeting = lazy(() => import('@/pages/Meeting'))
+const Approval = lazy(() => import('@/pages/Approval'))
+const AiAgent = lazy(() => import('@/pages/AiAgent'))
+const DataCenter = lazy(() => import('@/pages/DataCenter'))
+const Report = lazy(() => import('@/pages/Report'))
+const Notification = lazy(() => import('@/pages/Notification'))
+const Audit = lazy(() => import('@/pages/Audit'))
+const System = lazy(() => import('@/pages/System'))
 
 /** 登录守卫 */
 function RequireAuth({ children }: { children: ReactNode }) {

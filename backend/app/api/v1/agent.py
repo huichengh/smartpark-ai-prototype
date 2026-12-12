@@ -106,6 +106,27 @@ def chat(payload: ChatRequest, db: DbSession, auth: CurrentAuth) -> dict[str, An
                 raise HTTPException(
                     502, f"大模型调用失败（AGENT_MODE=llm 不回退）：{type(exc).__name__}: {exc}"
                 ) from exc
+    if result is not None:
+        # 大模型路径不经过规则路由，原先 intent 固定为 "llm"、缺 intent_label，
+        # 对话记录与审计日志里看不出是哪个子智能体负责。这里用同一套意图路由补上归属，
+        # 只做标注，不改变大模型的回答内容；"由大模型生成"仍体现在 model_mode 与 evidence。
+        keys = ([payload.agent_key] if payload.agent_key in orch.SUB_AGENTS
+                else [k for k in orch.classify_intent(payload.question) if k in orch.SUB_AGENTS])
+        key = keys[0] if keys else "operations"
+        name = orch.SUB_AGENTS.get(key, {}).get("name", "经营分析AI")
+        result["intent"] = key
+        result["intent_label"] = name
+        result["agent_key"] = key
+        result["agent_name"] = name
+        if isinstance(result.get("response"), dict):
+            result["response"].setdefault("agent_key", key)
+            result["response"].setdefault("agent_name", name)
+        if not result.get("permission_level"):
+            resp_ = result.get("response") or {}
+            result["permission_level"] = (
+                orch.AIPermissionLevel.L3_ACTION
+                if isinstance(resp_, dict) and resp_.get("决策状态") == orch.DecisionStatus.NEED_APPROVAL
+                else orch.AIPermissionLevel.L2_ADVISE)
     if result is None:
         result = orch.answer(db, auth, payload.question,
                              park_id=payload.park_id, project_id=payload.project_id,

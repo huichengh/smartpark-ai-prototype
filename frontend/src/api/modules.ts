@@ -328,6 +328,8 @@ export const agentApi = {
   dailyInsight: (park_id?: number | null) =>
     api.get<any>('/agent/daily-insight', park_id ? { park_id } : undefined),
   pm: (project_id: number) => api.get<any>(`/agent/pm/${project_id}`),
+  /** 大模型运行状态：mode(rule/auto/llm) / model / enabled / reachable / error */
+  llmStatus: () => api.get<any>('/agent/llm/status'),
 }
 
 // ================================================================ 数据中心
