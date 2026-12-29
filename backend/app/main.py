@@ -40,10 +40,10 @@ app = FastAPI(
         "SmartPark AI Operations Platform\n\n"
         "面向产业园区集团的多租户智慧运营平台，包含数据驾驶舱、空间资产、企业服务、"
         "招商运营、合同财务、项目管理、物业运维、安全管理、审批中心、AI Agent（1 个主 "
-        "Agent + 11 个子 Agent）、数据中心、报表中心、日志审计与系统管理。\n\n"
+        "Agent + 12 个子 Agent）、数据中心、报表中心、日志审计与系统管理。\n\n"
         "**数据说明**：演示环境，全部数据为演示数据（is_demo=True），由数据库实时聚合计算。"
     ),
-    version="1.0.0",
+    version=settings.VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -122,7 +122,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         content={
             "success": False,
             "error": {"code": 500, "type": "INTERNAL_ERROR",
-                      "message": f"服务内部错误：{exc}"},
+                      "message": "服务内部错误，请查看服务端日志"},
             "path": request.url.path,
             "timestamp": dt.datetime.now().isoformat(timespec="seconds"),
         },
@@ -161,7 +161,7 @@ def root():
     return {
         "name": "园智汇 · AI 产业园区智慧运营管理平台",
         "name_en": "SmartPark AI Operations Platform",
-        "version": "1.0.0",
+        "version": settings.VERSION,
         "docs": "/docs",
         "api_prefix": API_PREFIX,
         "data_label": "演示数据",
@@ -188,9 +188,11 @@ def health() -> dict:
             err = None
         except Exception as e:
             db_ok = False
-            err = str(e)
+            logger.exception("数据库健康检查失败")
+            err = "数据库查询失败，请查看服务端日志"
         return {
             "status": "healthy" if db_ok else "degraded",
+            "version": settings.VERSION,
             "database": {"connected": db_ok, "dialect": engine.dialect.name,
                          "rows": tables, "error": err},
             "timestamp": dt.datetime.now().isoformat(timespec="seconds"),
@@ -220,7 +222,7 @@ def meta() -> dict:
         "platform": {
             "name": "园智汇",
             "name_en": "SmartPark AI Operations Platform",
-            "version": "1.0.0",
+            "version": settings.VERSION,
             "data_label": "演示数据",
         },
         "main_agent": orch.MAIN_AGENT,
@@ -247,13 +249,13 @@ if SPA_ENABLED:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa_fallback(full_path: str):
-        if full_path == "api" or full_path.startswith("api/"):
+        if full_path == API_PREFIX.lstrip("/") or full_path.startswith(API_PREFIX.lstrip("/") + "/"):
             raise HTTPException(status_code=404, detail="Not Found")
         if full_path.split("?")[0] in ("docs", "redoc", "openapi.json"):
             raise HTTPException(status_code=404, detail="Not Found")
         candidate = (DIST_DIR / full_path).resolve()
         # 静态文件（favicon 等）直接返回，其余一律回落 index.html
-        if full_path and candidate.is_file() and str(candidate).startswith(str(DIST_DIR.resolve())):
+        if full_path and candidate.is_relative_to(DIST_DIR.resolve()) and candidate.is_file():
             return FileResponse(candidate)
         return FileResponse(DIST_DIR / "index.html")
 
@@ -276,7 +278,7 @@ def on_startup() -> None:
     try:
         n = db.scalar(select(func.count(Park.id))) or 0
         if n == 0:
-            logger.warning("检测到园区数据为空，请先执行：python -m app.seed.seed_data")
+            logger.warning("未检测到园区，请核对数据库配置和导入状态。空 SQLite 库可用 python run.py 初始化。")
         else:
             logger.info("检测到 %d 个园区，演示数据已就绪（标注：演示数据）", n)
     except Exception as e:

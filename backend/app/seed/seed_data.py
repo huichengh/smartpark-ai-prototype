@@ -29,7 +29,7 @@ from app.models import (
     ProjectChange, ProjectCost, ProjectIssue, ProjectPhase, ProjectRisk,
     ReportRecord, Role, RolePermission, SafetyHazard, SafetyIncident,
     ServiceRequest, Space, Sprint, SprintTask, TaskDependency, User,
-    UserParkScope, UserRole, UserStory, Vehicle, Visitor, WbsItem, WorkOrder,
+    UserParkScope, UserProjectScope, UserRole, UserStory, Vehicle, Visitor, WbsItem, WorkOrder,
     Park, ParkTemplate,
 )
 from app.seed.reference import (
@@ -98,7 +98,7 @@ def clear_all(db: Session) -> None:
     raw = db.connection().connection.dbapi_connection
     raw.execute("PRAGMA foreign_keys=OFF")
     try:
-        for table in Base.metadata.sorted_tables:
+        for table in Base.metadata.tables.values():
             raw.execute(f'DELETE FROM "{table.name}"')
         raw.commit()
     finally:
@@ -1233,6 +1233,19 @@ def seed_projects(db: Session, parks: list, users_by_park: dict) -> tuple:
     projects.append(sub)
     agile_map[sub.id] = ("SOFTWARE", sub.start_date, sub.planned_end_date)
 
+    # 项目经理账号仅绑定其演示项目。其余项目由所属园区负责人代管。
+    owners = {"A栋厂房改造工程": "p1_pm", "3#定制厂房建设": "p2_pm",
+              hp.project_name: "pm_digital", sub.project_name: "pm_digital"}
+    for project in projects:
+        assigned = owners.get(project.project_name)
+        users = users_by_park[project.park_id]
+        manager = next(u for u in users if u.username == assigned) if assigned else next(
+            u for u in users if u.username.endswith("_manager") and u.park_id == project.park_id)
+        project.project_manager_id = manager.id
+        project.project_manager_name = manager.real_name
+        if assigned:
+            db.add(UserProjectScope(user_id=manager.id, project_id=project.id, scope_role="项目经理"))
+    db.flush()
     return projects, agile_map, hp, sub
 
 
@@ -2760,7 +2773,9 @@ def refresh_project_milestone_counters(db: Session) -> int:
     return n
 
 
-def main() -> None:
+def main(*, reset: bool = True) -> None:
+    if engine.dialect.name != "sqlite":
+        raise SystemExit("演示数据生成仅支持 SQLite，已取消操作。")
     t0 = dt.datetime.now()
     print("=" * 76)
     print("  园智汇 · AI产业园区智慧运营管理平台 —— 演示数据生成")
@@ -2771,8 +2786,9 @@ def main() -> None:
 
     db = SessionLocal()
     try:
-        clear_all(db)
-        print("  已清空历史业务数据。")
+        if reset:
+            clear_all(db)
+            print("  已清空历史业务数据。")
 
         perms = seed_permissions(db)
         roles = seed_roles(db, perms)
@@ -2857,7 +2873,7 @@ def main() -> None:
         print("  数据统计（来自各数据表 COUNT）")
         print("-" * 76)
         total, n_tables = 0, 0
-        for table in sorted(Base.metadata.sorted_tables, key=lambda t: t.name):
+        for table in sorted(Base.metadata.tables.values(), key=lambda t: t.name):
             try:
                 c = db.query(func.count()).select_from(table).scalar() or 0
             except Exception:

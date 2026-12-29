@@ -1,16 +1,10 @@
 # 园智汇 · AI 产业园区智慧运营管理平台
 
-## ⚠️ 定位说明：这是一个 Prototype（原型平台）
+**v1.1.0** · [交接文档与待办](HANDOFF.md) · [更新日志](CHANGELOG.md) · [项目变更说明](docs/项目变更影响分析.md)
 
-本仓库是「**基于 AI Agent 的产业园区项目管理研究**」配套的**原型验证平台**，
-目的是验证多园区、多租户运营场景下的**数据模型、权限体系与 AI Agent 编排思路**是否成立。
+园智汇是「基于 AI Agent 的产业园区项目管理研究」配套的原型验证平台。它用四个模拟园区的数据演示经营决策、项目变更、多人审批与 AI 辅助分析。默认运行本地规则引擎，无需配置大模型。
 
-> **它只是原型，不代表最终产出产品**，也不是可直接投产的系统：
-> 性能、安全、合规均未按生产标准打磨，数据为模拟生成的演示数据。
-
-- 与"能否跑起来"无关：前后端、数据库、权限、AI 编排都是**真实实现**（不是静态页面、
-  不是写死的示例值，指标全部由数据库实时聚合），但"真实实现"不等于"产品级交付"。
-- 复盘与已知取舍见 [§七](#七已知取舍)，工程纪律与踩坑记录见 [docs/](docs/)。
+**演示环境只用于功能验证。** 初次启动会生成演示账号和业务数据。公开演示请使用独立的 SQLite 库，不接入真实企业资料。在线演示独立部署，当前代码版本请以登录页与 `/api/health` 为准。
 
 ---
 
@@ -37,7 +31,7 @@
    `source_ids / model_version / assumptions / requires_approval`；
    问「本月园区经营情况如何」则路由到经营分析AI 做跨模块取数。
 4. **项目管理中心 → 任一项目 → 变更影响分析** —— 选关键任务、填顺延天数，看工期、关键路径、
-   里程碑与成本影响；**模拟不改计划**，提交后需审批才更新基线。
+   里程碑与成本影响；**模拟不改计划**。用 `p1_manager` 提交，再用 `admin` 到该项目「问题与变更」核对并审批，查看计划完工日与批准预算变化。
 5. **数据驾驶舱** —— 点任一 KPI 卡片看计算口径；切换右上角园区，指标与图表同步重算。
 6. 换 `tenant1` 登录一次 —— 菜单与数据范围立刻收窄，验证多租户数据隔离
    （企业管理员只看得到本企业的合同、账单、工单与会议室预定）。
@@ -53,12 +47,12 @@
 | 层 | 选型 |
 |---|---|
 | 后端 | Python 3.11+ / FastAPI / SQLAlchemy 2.0 / Pydantic v2 |
-| 数据库 | SQLite（演示默认，开箱即用）→ PostgreSQL（改一个环境变量即可切换） |
+| 数据库 | SQLite（内置演示数据） / PostgreSQL（另装驱动并自行迁移数据） |
 | 前端 | React 18 / TypeScript / Vite 5 / Tailwind CSS / React Router 6 |
 | 可视化 | ECharts（趋势、漏斗、分布、账龄、甘特）+ 手写 2.5D 等轴测 SVG 数字孪生 |
 | 认证 | JWT（HS256）+ RBAC 权限点 + 数据范围过滤双层模型 |
 
-**规模**：144 个 API 操作 / 141 条路径 / 68 张表 / 17 个路由模块 /
+**规模**：148 个 OpenAPI 操作 / 143 条路径（含根路径） / 68 张表 / 17 个路由模块 /
 23 个前端页面 / 15 个角色 / 207 个权限点 / 12 个 AI 子智能体 + 25 个工具。
 
 面向**多园区、多租户**场景的一体化运营平台原型。整合空间资产、招商运营、企业经营、合同财务、
@@ -72,21 +66,22 @@
 > 并处理 SPA 路由回落，所以只要先构建一次前端，之后 `python run.py` 一个命令就能访问完整平台。
 
 ```bash
-# 1) 后端依赖 + 生成演示数据
-cd backend
-python -m venv .venv
-.venv/Scripts/activate           # Windows；macOS / Linux 用 source .venv/bin/activate
-pip install -r requirements.txt
-python run.py --seed             # 首次：生成演示数据（约 5 万行，4 个园区 24 个月经营数据）
+# 在仓库根目录执行。先构建前端，再运行后端。
+cd frontend
+npm ci
+npm run typecheck
+npm run build
 
-# 2) 前端构建一次（产物会被后端托管）
-cd ../frontend
-npm install && npm run build
-
-# 3) 启动（单端口）
 cd ../backend
-python run.py                    # → http://127.0.0.1:8010 ｜ 接口文档 /docs
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux 请用 source .venv/bin/activate
+python -m pip install -r requirements.txt
+python run.py
 ```
+
+访问 <http://127.0.0.1:8010>，接口文档在 <http://127.0.0.1:8010/docs>。首次启动自动建表并填充空 SQLite 库。**`python run.py --seed` 会清空已有业务数据**，仅供明确需要重建的演示库使用。已有数据的升级方法见 [交接文档](HANDOFF.md)。
 
 **开发模式**（改前端代码热更新）则前后端各起一个：
 
@@ -123,7 +118,7 @@ cd frontend && npm run dev       # → http://127.0.0.1:5173（已配 /api 代�
 .
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/          17 个业务路由模块（132 个操作）
+│   │   ├── api/v1/          17 个路由模块
 │   │   ├── core/            config / database / security / permissions / enums / audit
 │   │   ├── models/          68 张表的 ORM 定义
 │   │   ├── services/        跨模块聚合服务（驾驶舱、EVM、报表…）
@@ -132,7 +127,7 @@ cd frontend && npm run dev       # → http://127.0.0.1:5173（已配 /api 代�
 │   │   └── seed/            演示数据生成器（全部 is_demo=True）
 │   ├── data/smartpark.db    SQLite 演示库（不入库，由 --seed 生成）
 │   ├── run.py               启动入口（--seed 可重建演示数据）
-│   └── check_*.py           ★ 八道静态 / 契约 / 工具层校验（见第五节）
+│   └── check_*.py           接口、角色、计算和版本回归（见第五节）
 ├── frontend/
 │   └── src/
 │       ├── api/             client（统一鉴权/错误/query 序列化）+ 各模块 SDK
@@ -140,7 +135,7 @@ cd frontend && npm run dev       # → http://127.0.0.1:5173（已配 /api 代�
 │       ├── config/nav.ts    20 个一级菜单与权限点绑定
 │       ├── context/         登录态与权限上下文
 │       ├── layout/          侧边栏 + 顶栏 + 全局 AI 抽屉
-│       └── pages/           22 个真实页面
+│       └── pages/           23 个页面（含登录页）
 ├── tools/e2e/               ★ 浏览器巡检工具（生成批次 / 解析健康报告 / 打包演示页）
 └── docs/
     ├── 演示脚本.md           分角色的演示动线
@@ -214,9 +209,11 @@ cd frontend && npm run dev       # → http://127.0.0.1:5173（已配 /api 代�
 
 ---
 
-## 五、质量保障：八道自动校验
+## 五、质量保障
 
-平台开发过程中反复出现三类**不会被编译器发现**的缺陷，因此把它们固化成脚本：
+优先运行 `cd backend` 后的 `python check_release.py`。它会创建并清理临时 SQLite 库，校验版本、OpenAPI 路径、首次启动、已有数据保留、项目范围、双人审批和审计。无需另起服务。
+
+其他脚本分工如下。
 
 | 脚本 | 拦截的缺陷 | 典型后果 |
 |---|---|---|
@@ -226,11 +223,15 @@ cd frontend && npm run dev       # → http://127.0.0.1:5173（已配 /api 代�
 | `check_enum_columns.py` | 枚举列里存了展示用中文标签 | 统计静默归零 |
 | `check_enum_mismatch.py` | 中文存值 × 英文比较的组合 | 同上，但只在真有英文比较时报警 |
 | `check_tools.py` | **Agent 工具层内部异常**（把 25 个工具逐个真跑） | 工具抛错被包装成"数据不足"，整个业务能力静默失效 |
-| `check_intent.py` | AI 意图路由误判（41 条问句用例，离线） | 问经营情况却回答项目分析 |
+| `check_intent.py` | AI 意图路由误判（50 条问句用例，离线） | 问经营情况却回答项目分析 |
 | `check_intent_e2e.py` | 同上，但走真实 HTTP（认证 → 路由 → 工具 → 落库） | 纯函数通过但链路仍可能断 |
 
 ```bash
 cd backend
+python check_release.py          # 隔离的版本和项目变更回归
+python check_operating.py        # 经营决策计算
+python check_change_impact.py    # 工期影响计算
+# 以下包含访问运行中服务的检查，请在独立演示库上先启动 8010 服务。
 python smoke_test.py             # 端到端冒烟，含三方角色权限隔离验证（92 项）
 python check_fields.py           # 四维字段校验
 python check_routes.py           # 前后端路由交叉校验
@@ -238,11 +239,11 @@ python check_permissions.py      # 权限键一致性校验（前端 + 后端双
 python check_enum_columns.py     # 枚举列中文值扫描
 python check_enum_mismatch.py    # 中英错配风险判定
 python check_tools.py            # Agent 工具层 25 个工具全量巡检
-python check_intent.py           # 意图路由离线用例（41 条）
+python check_intent.py           # 意图路由离线用例（50 条）
 python check_intent_e2e.py       # 意图路由端到端（需服务已启动）
 ```
 
-全部脚本退出码非 0 即代表存在缺陷，可直接接入 CI。
+`check_enum_columns.py` 是宽口径扫描，发现中文字段即返回 1。结合 `check_enum_mismatch.py` 判断是否存在中文存值与英文比较不一致。冒烟和问答测试会写入演示数据，勿指向业务库。
 
 > `check_tools.py` 的价值最直接：`get_safety_risks` 曾因漏导入 `SafetyHazard`、
 > `get_policy_matches` 曾因 `Policy.conditions` 存成字符串而抛错，两处都被
@@ -281,7 +282,7 @@ python gen_role_batch.py p1_manager Park@2026 role.json   # 按角色巡检
 占位符）。`ALL_DASH` 必须同时看"有没有数字"——否则一个页面有几项真实指标、少数几项为空
 也会被误报；表格里的空单元格则完全不算。
 
-当前基线（对 `dist/` 构建产物验收）：**21/21 页全部渲染、0 FAIL、页面级 JS 异常 0 条**；
+历史巡检记录（早期 `dist/` 构建产物，v1.1.0 验收见 [更新日志](CHANGELOG.md)）：**21/21 页全部渲染、0 FAIL、页面级 JS 异常 0 条**；
 p1_manager 19 个可见路由全部通过，越权访问 `/system` 被正确拒绝且与其菜单隐藏一致；
 tenant1 8/8 通过；控制台零 error（仅 vite / react-router 的版本提示）。
 
@@ -294,8 +295,7 @@ tenant1 8/8 通过；控制台零 error（仅 vite / react-router 的版本提�
   `X-Token`，后端按「多来源候选、取第一个能验通的」处理（`app/core/security.py`）。
   本地直连不受影响。启动日志与 `/api/meta` 的 `runtime` 字段会打印实际生效的
   JWT / 密码哈希实现，便于排查环境差异。
-- **未做路由级代码分割**：单包约 1.59 MB（gzip 510 KB）。22 页 SPA 均可再拆分为
-  按需加载的分包，属可优化项，不影响功能。
+- **路由已按需加载**。登录页同步加载，登录后的页面按路由拆包，ECharts 和 React 各自独立打包。首次打开图表页仍需下载图表库。
 - **能耗的「时段 / 峰谷」维度在演示数据中为空**：`energy_records.record_hour` 全为 NULL
   （演示数据是**月度**台账，`record_date` 只有 24 个月份，没有小时）。因此
   `night_consumption_ratio` 后端返回 `null`（不是 0）、明细表「时刻 / 时段 / 电价时段」
@@ -308,13 +308,11 @@ tenant1 8/8 通过；控制台零 error（仅 vite / react-router 的版本提�
 - **驾驶舱首屏在 dev 模式下约 1 秒**：`/dashboard/summary` 单次约 0.5s（已把账单聚合
   下推 SQL），dev server 还要即时编译，浏览器端实测 1–5s 不等；用 `vite build` +
   `vite preview` 会明显更快。
-- **演示库为 SQLite**：高并发写场景请切 PostgreSQL（改 `DATABASE_URL` 即可）。
+- **演示库为 SQLite**：改用 PostgreSQL 前需安装驱动、准备数据库迁移和并发写入验证。自动填充和重置演示库仅适用于 SQLite。
 
 ---
 
 ## 八、合规与边界
 
-- AI 不执行任何写操作。所有 L3 高影响动作一律进入审批中心，由具备 `APPROVE`
-  权限的角色人工决策，并留下完整审计日志。
-- 全部关键操作（增删改、导入导出、登录登出、AI 调用、审批）写入审计日志，
-  支持按模块、动作、结果、对象追溯变更前后值。
+- AI 可以记录会话、建议和审批请求。项目计划与预算的实际调整须由另一位具备 `project:APPROVE` 权限的人员在项目详情中确认。
+- 项目变更审批日志记录审批人、单据、计划完工日、基线完工日与预算的前后值。

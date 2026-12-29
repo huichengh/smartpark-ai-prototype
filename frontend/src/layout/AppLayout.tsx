@@ -4,6 +4,7 @@
  * 顶栏的园区切换器把当前园区写入 AuthContext，
  * 各页面统一通过 useParkQuery() 取用，避免每个页面各自维护一份筛选状态。
  */
+import { version } from '../../package.json'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -18,17 +19,17 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { NAV_GROUPS, NAV_ITEMS, findNav } from '@/config/nav'
-import { notificationApi, systemApi } from '@/api/modules'
+import { authApi, notificationApi } from '@/api/modules'
 import { cx, DemoBadge, Loading } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useToasts } from '@/hooks/useAsync'
 
 /** 顶栏 · 园区切换 */
 function ParkSwitcher() {
-  const { user, visibleParkIds, activeParkId, setActiveParkId } = useAuth()
+  const { user, activeParkId, setActiveParkId } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  const { data } = useAsync(() => systemApi.parks(), [])
+  const { data } = useAsync(() => authApi.parks(), [user?.id])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -38,16 +39,12 @@ function ParkSwitcher() {
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
 
-  const parks = useMemo(() => {
-    const list = (data as any)?.items ?? []
-    const visible = visibleParkIds ? list.filter((p: any) => visibleParkIds.includes(p.id)) : list
-    return visible as { id: number; park_name: string; park_code: string }[]
-  }, [data, visibleParkIds])
-
-  const current = parks.find((p) => p.id === activeParkId)
-
-  if (!user) return null
-  if (parks.length === 0) return null
+  const parks = data?.items ?? []
+  if (!user || !data || !parks.length) return null
+  if (!data.can_switch || parks.length === 1) {
+    return <span className="max-w-[168px] truncate text-[13px] text-slate-200">{parks[0].park_name}</span>
+  }
+  const current = parks.find(p => p.id === activeParkId)
 
   return (
     <div ref={ref} className="relative">
@@ -261,7 +258,7 @@ export function AppLayout() {
         {!collapsed && (
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold tracking-tight text-slate-50">
-              园智汇
+              园智汇 <span className="ml-1 font-num text-[10px] font-normal text-slate-400">v{version}</span>
             </p>
             <p className="truncate text-[10px] text-slate-500">AI 产业园区智慧运营平台</p>
           </div>

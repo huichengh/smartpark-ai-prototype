@@ -98,11 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await authApi.login(username, password)
+    setActiveParkId(null)
     setToken(res.access_token)
     setStoredUser(res.user)
     setUser(res.user)
     return res.user
-  }, [])
+  }, [setActiveParkId])
 
   const visibleParkIds = useMemo(() => {
     if (!user) return null
@@ -136,7 +137,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     visibleParkIds,
-    activeParkId,
+    activeParkId: activeParkId !== null && visibleParkIds && !visibleParkIds.includes(activeParkId)
+      ? null : activeParkId,
     setActiveParkId,
     login,
     logout,

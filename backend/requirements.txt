@@ -11,6 +11,7 @@
 fastapi>=0.110
 uvicorn[standard]>=0.27
 python-multipart>=0.0.9
+httpx>=0.27,<1
 
 # ---- 数据校验与配置 ----
 pydantic>=2.6
@@ -22,7 +23,6 @@ SQLAlchemy>=2.0
 # psycopg[binary]>=3.1
 
 # ---- 认证与安全（缺任一依赖时核心模块内置降级实现）----
-passlib>=1.7.4
 bcrypt>=4.0
 python-jose[cryptography]>=3.3
 

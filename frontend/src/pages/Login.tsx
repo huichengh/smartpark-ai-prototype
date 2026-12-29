@@ -5,6 +5,7 @@
  * 因此这里的账号列表是「演示环境的一部分」，而非硬编码业务指标。
  */
 import { useState } from 'react'
+import { version } from '../../package.json'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Boxes, KeyRound, Loader2, Sparkles, User } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
@@ -74,9 +75,9 @@ export default function Login() {
 
           <div className="mt-9 grid grid-cols-3 gap-4">
             {[
-              { k: '20', v: '业务模块' },
-              { k: '129', v: 'API 端点' },
-              { k: '11', v: 'AI 子智能体' },
+              { k: '4', v: '模拟园区' },
+              { k: '3', v: '演示角色' },
+              { k: '12', v: 'AI 子智能体' },
             ].map((s) => (
               <div
                 key={s.v}
@@ -104,7 +105,10 @@ export default function Login() {
             </div>
           </div>
 
-          <h2 className="mt-5 text-lg font-semibold text-slate-50 lg:mt-0">账号登录</h2>
+          <div className="mt-5 flex items-center justify-between gap-2 lg:mt-0">
+            <h2 className="text-lg font-semibold text-slate-50">账号登录</h2>
+            <span className="font-num text-xs text-slate-400">演示版 v{version}</span>
+          </div>
           <p className="mt-1 text-xs text-slate-500">请使用平台分配的账号登录</p>
 
           <form

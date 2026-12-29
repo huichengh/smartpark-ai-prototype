@@ -53,7 +53,11 @@ export const authApi = {
     }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get<SessionUser>('/auth/me'),
-  parks: () => api.get<any[]>('/auth/parks'),
+  parks: () => api.get<{
+    items: { id: number; park_code: string; park_name: string }[]
+    can_switch: boolean
+    data_scope: string
+  }>('/auth/parks'),
   roles: () => api.get<any[]>('/auth/roles'),
   changePassword: (old_password: string, new_password: string) =>
     api.post('/auth/change-password', { old_password, new_password }),
@@ -181,7 +185,7 @@ export const projectApi = {
   changeDecision: (
     project_id: number,
     change_id: number,
-    data: { decision: 'APPROVE' | 'REJECT'; comment?: string },
+    data: { decision: 'APPROVED' | 'REJECTED'; comment?: string },
   ) => api.post(`/projects/${project_id}/changes/${change_id}/decision`, undefined, data),
 }
 

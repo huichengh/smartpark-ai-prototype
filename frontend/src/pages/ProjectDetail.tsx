@@ -11,6 +11,7 @@
  *    主题下的一致观感。
  */
 import { useMemo, useState } from 'react'
+import { useAuth } from '@/context/AuthContext'
 import { Link, useParams } from 'react-router-dom'
 import { projectApi, projectChangeApi } from '@/api/modules'
 import { ApiException } from '@/api/client'
@@ -127,7 +128,12 @@ export default function ProjectDetail() {
       {tab === 'evm' && <EvmTab data={evm.data} loading={evm.loading} error={evm.error} onRetry={evm.reload} />}
       {tab === 'risk' && <RiskTab data={detail.data} />}
       {tab === 'issues' && <IssuesTab data={detail.data} projectId={projectId} onChanged={detail.reload} />}
-      {tab === 'change' && <ChangeImpactTab gantt={gantt.data} projectId={projectId} />}
+      {tab === 'change' && (
+        gantt.loading ? <Loading text="正在加载任务网络…" /> :
+        gantt.error ? <ErrorState error={gantt.error} onRetry={gantt.reload} /> :
+        <ChangeImpactTab key={projectId} gantt={gantt.data} projectId={projectId}
+          onCreated={() => { setTab('issues'); detail.reload() }} />
+      )}
       {tab === 'agile' && (
         <AgileTab data={agile.data} loading={agile.loading} error={agile.error} onRetry={agile.reload}
                   method={p.management_method} />
@@ -176,12 +182,17 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
           label="风险等级" value={p.risk_level_name ?? p.risk_level ?? '—'}
           tone={RISK_TONE[p.risk_level] === 'danger' ? 'risk' : RISK_TONE[p.risk_level] === 'warn' ? 'warn' : 'ok'}
         />
-        <KpiCard label="批准预算" value={wan(p.approved_budget ?? p.budget)} unit="元" />
+        <KpiCard label="批准预算" value={wan(p.approved_budget || p.budget)} unit="元" />
         <KpiCard label="已发生成本" value={wan(p.actual_cost)} unit="元" />
         <KpiCard
           label="预算执行率" value={fmt(p.execution_rate, 1)} unit="%"
           tone={Number(p.execution_rate) > 100 ? 'risk' : 'brand'}
         />
+      </div>
+
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-400">
+        <span>计划完工日 <b className="font-num text-slate-200">{p.planned_end_date ?? '—'}</b></span>
+        <span>基线完工日 <b className="font-num text-slate-200">{p.baseline_end_date ?? '—'}</b></span>
       </div>
 
       {/* AI 诊断 */}
@@ -883,11 +894,13 @@ function IssuesTab({ data, projectId, onChanged }: any) {
   const costs: AnyRow[] = data?.costs ?? []
   const [busy, setBusy] = useState<number | null>(null)
 
-  const decide = async (changeId: number, decision: 'APPROVE' | 'REJECT') => {
+  const [review, setReview] = useState<{ id: number; decision: 'APPROVED' | 'REJECTED' } | null>(null)
+  const decide = async (changeId: number, decision: 'APPROVED' | 'REJECTED') => {
     setBusy(changeId)
     try {
-      await projectApi.changeDecision(projectId, changeId, { decision })
-      pushToast('ok', decision === 'APPROVE' ? '已批准该变更' : '已驳回该变更')
+      const result = await projectApi.changeDecision(projectId, changeId, { decision })
+      pushToast('ok', result.message)
+      setReview(null)
       onChanged?.()
     } catch (e: any) {
       pushToast('err', e?.message ?? '操作失败')
@@ -946,7 +959,7 @@ function IssuesTab({ data, projectId, onChanged }: any) {
         title="变更管理"
         subtitle={
           changes.length
-            ? `共 ${changes.length} 条；基线变更会重新计算计划与成本基准`
+            ? `共 ${changes.length} 条，最近申请排在前面。申请与审批由不同人员完成。`
             : '暂无变更'
         }
       >
@@ -965,28 +978,44 @@ function IssuesTab({ data, projectId, onChanged }: any) {
                         {{ APPROVED: '已批准', REJECTED: '已驳回', PENDING: '待审批', DRAFT: '草稿' }[c.status as string] ?? c.status}
                       </Tag>
                       {c.is_baseline_change && <Tag tone="ai">基线变更</Tag>}
-                      {c.impact_risk && (
-                        <Tag tone={RISK_TONE[c.impact_risk] ?? 'muted'}>影响风险 {c.impact_risk}</Tag>
+                      {RISK_TONE[c.impact_risk] && (
+                        <Tag tone={RISK_TONE[c.impact_risk]}>影响风险 {c.impact_risk}</Tag>
                       )}
                     </div>
                     <p className="mt-1.5 text-xs text-slate-400">{c.change_reason ?? '—'}</p>
+                    {c.impact_risk && !RISK_TONE[c.impact_risk] && (
+                      <p className="mt-1.5 break-words text-xs leading-relaxed text-slate-400">风险提示 · {c.impact_risk}</p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {c.status === 'PENDING' && (
+                    {c.can_decide ? (
                       <>
-                        <Btn size="sm" variant="primary" loading={busy === c.id}
-                             onClick={() => decide(c.id, 'APPROVE')}>
-                          批准
-                        </Btn>
-                        <Btn size="sm" variant="danger" loading={busy === c.id}
-                             onClick={() => decide(c.id, 'REJECT')}>
-                          驳回
-                        </Btn>
+                        <Btn size="sm" variant="primary" disabled={busy !== null}
+                             onClick={() => setReview({ id: c.id, decision: 'APPROVED' })}>批准</Btn>
+                        <Btn size="sm" variant="danger" disabled={busy !== null}
+                             onClick={() => setReview({ id: c.id, decision: 'REJECTED' })}>驳回</Btn>
                       </>
+                    ) : c.is_applicant && ['PENDING', 'IN_REVIEW'].includes(c.status) && (
+                      <span className="text-xs text-slate-400">本人申请，待其他审批人处理</span>
                     )}
                   </div>
                 </div>
+
+                {review && review.id === c.id && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-white/5 p-3 text-xs" role="group" aria-label="核对审批决定">
+                    <span className="mr-auto text-slate-200">
+                      {review.decision === 'APPROVED'
+                        ? `批准后计划工期调整 ${c.impact_schedule_days} 天，${c.impact_cost == null ? '成本未测算，预算不变' : '预算调整 ' + fmt(c.impact_cost, 2) + ' 元'}。`
+                        : '驳回将结束此申请，项目计划和预算保持不变。'}
+                    </span>
+                    <Btn size="sm" variant="ghost" disabled={busy !== null} onClick={() => setReview(null)}>取消</Btn>
+                    <Btn size="sm" variant={review.decision === 'APPROVED' ? 'primary' : 'danger'}
+                         loading={busy === c.id} onClick={() => decide(c.id, review.decision)}>
+                      {review.decision === 'APPROVED' ? '确认批准' : '确认驳回'}
+                    </Btn>
+                  </div>
+                )}
 
                 <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/6 pt-3 text-[11px] md:grid-cols-4">
                   <div>
@@ -997,7 +1026,7 @@ function IssuesTab({ data, projectId, onChanged }: any) {
                   </div>
                   <div>
                     <span className="text-slate-500">成本影响 </span>
-                    <b className="font-num text-slate-200">{wan(c.impact_cost)} 元</b>
+                    <b className="font-num text-slate-200">{c.impact_cost == null ? '未测算' : wan(c.impact_cost) + ' 元'}</b>
                   </div>
                   <div>
                     <span className="text-slate-500">申请人 </span>
@@ -1009,10 +1038,16 @@ function IssuesTab({ data, projectId, onChanged }: any) {
                   </div>
                 </div>
 
+                {c.status === 'APPROVED' && c.after_snapshot?.approved_budget != null && (
+                  <div className="mt-3 text-xs text-slate-400">
+                    计划完工日 {c.before_snapshot?.planned_end_date ?? '—'} → {c.after_snapshot.planned_end_date ?? '—'}
+                    <span className="ml-4">批准预算 {fmt(c.before_snapshot?.approved_budget, 2)} → {fmt(c.after_snapshot.approved_budget, 2)} 元</span>
+                  </div>
+                )}
                 {c.ai_analysis && (
                   <div className="mt-3 rounded-lg border border-ai/25 bg-ai/[0.07] px-3 py-2 text-[11px] text-ai-light">
-                    <span className="font-medium">AI 影响分析：</span>
-                    {typeof c.ai_analysis === 'string' ? c.ai_analysis : JSON.stringify(c.ai_analysis)}
+                    <span className="font-medium">影响分析 · </span>
+                    {typeof c.ai_analysis === 'string' ? c.ai_analysis : [c.ai_analysis.assumptions?.statement, c.ai_analysis.assumptions?.cost_basis, ...(c.ai_analysis.notes ?? [])].filter(Boolean).join(' ') || '暂无分析'}
                   </div>
                 )}
               </div>
@@ -1319,12 +1354,17 @@ const CHANGE_TYPES = [
   { value: 'DESIGN_CHANGE', label: '设计变更' },
 ]
 
-function ChangeImpactTab({ gantt, projectId }: any) {
-  const tasks: any[] = (gantt?.tasks ?? [])
+function ChangeImpactTab({ gantt, projectId, onCreated }: any) {
+  const { can } = useAuth()
+  const tasks = useMemo(() => {
+    const all: AnyRow[] = gantt?.tasks ?? []
+    const parents = new Set(all.map(t => t.parent_id))
+    return all.filter(t => !parents.has(t.id))
+  }, [gantt])
   const [taskId, setTaskId] = useState<number | null>(null)
   const [days, setDays] = useState(10)
   const [ctype, setCtype] = useState('SHUTDOWN')
-  const [dailyCost, setDailyCost] = useState(5000)
+  const [dailyCost, setDailyCost] = useState('5000')
   const [sim, setSim] = useState<any>(null)
   const [busy, setBusy] = useState(false)
 
@@ -1334,35 +1374,36 @@ function ChangeImpactTab({ gantt, projectId }: any) {
   const current = tasks.find((t) => t.id === (taskId ?? defaultTask?.id))
 
   const run = async () => {
-    const tid = taskId ?? defaultTask?.id
-    if (!tid) return
+    if (!current || busy) return
+    const body = {
+      scenarios: [{ task_id: current.id, delay_days: days, type: ctype }],
+      daily_cost: dailyCost === '' ? null : Number(dailyCost),
+    }
     setBusy(true)
+    setSim(null)
     try {
-      const r = await projectChangeApi.simulate(projectId, {
-        scenarios: [{ task_id: tid, delay_days: Number(days), type: ctype }],
-        daily_cost: Number(dailyCost) || null,
-      })
-      setSim(r)
+      const result = await projectChangeApi.simulate(projectId, body)
+      setSim({ ...result, request: body })
     } catch (e: any) {
-      pushToast('err', e?.message || '推演失败：请检查参数')
+      pushToast('err', e?.message || '推演失败，请检查参数')
     } finally {
       setBusy(false)
     }
   }
 
   const submit = async () => {
-    const tid = taskId ?? defaultTask?.id
-    if (!tid || !sim) return
+    if (!current || !sim || busy) return
     setBusy(true)
     try {
       const r = await projectChangeApi.createRequest(
         projectId,
-        { title: `变更影响申请：${current?.wbs_code ?? ''} 顺延 ${days} 天`,
+        { title: `变更影响申请：${current.wbs_code ?? ''} 顺延 ${days} 天`,
           change_type: 'SCHEDULE',
-          reason: `${ctype} 导致 ${current?.item_name ?? ''} 顺延 ${days} 天` },
-        { scenarios: [{ task_id: tid, delay_days: Number(days), type: ctype }],
-          daily_cost: Number(dailyCost) || null },
+          reason: `${CHANGE_TYPES.find(t => t.value === ctype)?.label}导致${current.item_name ?? ''}顺延 ${days} 天` },
+        sim.request,
       )
+      setSim(null)
+      onCreated()
       pushToast('ok', `${r.change_code} 已提交，审批通过后才会更新基线`)
     } catch (e: any) {
       pushToast('err', e?.message || '提交失败')
@@ -1376,7 +1417,7 @@ function ChangeImpactTab({ gantt, projectId }: any) {
   return (
     <div className="space-y-4">
       <Panel title="情景设置" subtitle="模拟不改动正式计划；结果需提交变更申请并经审批才生效">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <fieldset disabled={busy} onChange={() => setSim(null)} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Field label="影响任务">
             <select className={inputCls} value={tidOf(taskId, defaultTask)}
                     onChange={(e) => setTaskId(Number(e.target.value))}>
@@ -1398,13 +1439,13 @@ function ChangeImpactTab({ gantt, projectId }: any) {
           </Field>
           <Field label="日成本（元/天，可留空）">
             <input className={inputCls} type="number" min={0}
-                   value={dailyCost} onChange={(e) => setDailyCost(Number(e.target.value))} />
+                   value={dailyCost} onChange={(e) => setDailyCost(e.target.value)} />
           </Field>
-        </div>
+        </fieldset>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Btn onClick={run} disabled={busy}>{busy ? '推演中…' : '推演影响'}</Btn>
           <span className="text-xs text-slate-500">
-            不提供日成本时不出成本数字——宁可不给，也不猜。
+            日成本留空时不测算成本，填 0 表示确认无新增日成本。
           </span>
         </div>
       </Panel>
@@ -1478,11 +1519,13 @@ function ChangeImpactTab({ gantt, projectId }: any) {
             <b className="text-state-warn">口径</b>：{sim.assumptions?.statement}
             <div className="mt-1 text-slate-500">{sim.assumptions?.milestone_rule}</div>
             <div className="mt-3 flex gap-2">
-              <Btn size="sm" onClick={submit} disabled={busy}>
-                {busy ? '提交中…' : '提交变更申请'}
-              </Btn>
+              {can('project', 'ADD') && (
+                <Btn size="sm" onClick={submit} disabled={busy}>
+                  {busy ? '提交中…' : '提交变更申请'}
+                </Btn>
+              )}
               <span className="self-center text-slate-500">
-                提交后进入待审批；审批通过才会更新项目基线（当前结果未改动计划）
+                {can('project', 'ADD') ? '提交后请另一位审批人在「问题与变更」中处理。' : '当前账号可推演，提交申请需要项目新增权限。'}
               </span>
             </div>
           </div>

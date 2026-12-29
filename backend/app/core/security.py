@@ -22,24 +22,21 @@ logger = logging.getLogger("smartpark")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login", auto_error=False)
 
 # --------------------------------------------------------------------------
-# 密码哈希：优先 bcrypt（passlib），不可用时退化为 PBKDF2-SHA256（纯标准库）
+# 密码哈希：优先 bcrypt，不可用时退化为 PBKDF2-SHA256（纯标准库）
 # --------------------------------------------------------------------------
 try:  # pragma: no cover - 环境相关
-    from passlib.context import CryptContext
+    import bcrypt
+except ImportError:
+    bcrypt = None
 
-    _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-    _HAS_BCRYPT = True
-except Exception:  # pragma: no cover
-    _pwd_context = None
-    _HAS_BCRYPT = False
+_HAS_BCRYPT = bcrypt is not None
 
 
 def hash_password(password: str) -> str:
-    if _HAS_BCRYPT and _pwd_context is not None:
-        try:
-            return _pwd_context.hash(password)
-        except Exception:
-            pass
+    raw = password.encode()
+    if bcrypt is not None and len(raw) <= 72:
+        return bcrypt.hashpw(raw, bcrypt.gensalt()).decode("ascii")
+    # bcrypt 输入有字节长度限制，长口令使用原有 PBKDF2 格式，避免截断。
     salt = os.urandom(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 120_000)
     return f"pbkdf2_sha256${salt.hex()}${dk.hex()}"
@@ -53,9 +50,9 @@ def verify_password(password: str, hashed: str) -> bool:
             return hmac.compare_digest(dk.hex(), dk_hex)
         except Exception:
             return False
-    if _HAS_BCRYPT and _pwd_context is not None:
+    if bcrypt is not None:
         try:
-            return _pwd_context.verify(password, hashed)
+            return bcrypt.checkpw(password.encode(), hashed.encode("ascii"))
         except Exception:
             return False
     return False

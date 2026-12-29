@@ -1,11 +1,12 @@
 """园智汇 —— 全局配置。
 
 数据库使用 SQLAlchemy URL 配置，默认 SQLite（演示环境），
-可通过环境变量 DATABASE_URL 无缝切换到 PostgreSQL。
+可通过 DATABASE_URL 指向已安装驱动并准备好数据的 PostgreSQL。
 """
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
 # 读取 backend/.env（不覆盖已有的系统环境变量）。
@@ -25,8 +26,9 @@ except Exception:  # 没装 python-dotenv 时静默跳过，不影响只用规�
 
 
 from functools import lru_cache
-from pathlib import Path
+from typing import ClassVar
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -37,13 +39,22 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 class Settings(BaseSettings):
     PROJECT_NAME: str = "园智汇 SmartPark AI Operations Platform"
     API_V1_PREFIX: str = "/api"
-    VERSION: str = "1.0.0"
+    VERSION: ClassVar[str] = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
 
     # 演示环境默认 SQLite；正式环境设置 DATABASE_URL 指向 PostgreSQL 即可平滑切换
     # 例：postgresql+psycopg://user:pwd@host:5432/smartpark
     DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'smartpark.db').as_posix()}")
 
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "smartpark-dev-secret-key-change-in-production")
+    SECRET_KEY: str = ""
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def _signing_key(cls, value: str) -> str:
+        # 旧版示例文件可能已被复制到用户配置中，不能继续使用公开的示例值。
+        if not value.strip() or value == "smartpark-dev-secret-key-change-in-production":
+            return secrets.token_urlsafe(48)
+        return value
+
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12
 

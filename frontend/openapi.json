@@ -2,8 +2,8 @@
  "openapi": "3.1.0",
  "info": {
   "title": "园智汇 · AI 产业园区智慧运营管理平台",
-  "description": "SmartPark AI Operations Platform\n\n面向产业园区集团的多租户智慧运营平台，包含数据驾驶舱、空间资产、企业服务、招商运营、合同财务、项目管理、物业运维、安全管理、审批中心、AI Agent（1 个主 Agent + 11 个子 Agent）、数据中心、报表中心、日志审计与系统管理。\n\n**数据说明**：演示环境，全部数据为演示数据（is_demo=True），由数据库实时聚合计算。",
-  "version": "1.0.0"
+  "description": "SmartPark AI Operations Platform\n\n面向产业园区集团的多租户智慧运营平台，包含数据驾驶舱、空间资产、企业服务、招商运营、合同财务、项目管理、物业运维、安全管理、审批中心、AI Agent（1 个主 Agent + 12 个子 Agent）、数据中心、报表中心、日志审计与系统管理。\n\n**数据说明**：演示环境，全部数据为演示数据（is_demo=True），由数据库实时聚合计算。",
+  "version": "1.1.0"
  },
  "paths": {
   "/api/auth/login": {
@@ -905,6 +905,56 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Space Board Api Space Spaces Board  Building Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/space/buildings/{building_id}/risks": {
+   "get": {
+    "tags": [
+     "空间资产"
+    ],
+    "summary": "Building Risks",
+    "description": "楼栋风险明细 —— 让\"存在风险\"这句提示可以点开看到具体是哪几条。\n\n原来孪生面板只给了一个计数和一句\"有 N 起未闭环安全事件\"，使用者无法判断\n该不该现在处理。这里把三类未闭环记录逐条列出来：安全事件、工单、设备故障。",
+    "operationId": "building_risks_api_space_buildings__building_id__risks_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "building_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Building Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Building Risks Api Space Buildings  Building Id  Risks Get"
         }
        }
       }
@@ -4029,6 +4079,164 @@
     }
    }
   },
+  "/api/projects/{project_id}/change-impact": {
+   "post": {
+    "tags": [
+     "项目管理"
+    ],
+    "summary": "Project Change Impact",
+    "description": "变更影响推演（只读，不改动任何正式计划）。",
+    "operationId": "project_change_impact_api_projects__project_id__change_impact_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeImpactInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Project Change Impact Api Projects  Project Id  Change Impact Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/projects/{project_id}/change-requests": {
+   "post": {
+    "tags": [
+     "项目管理"
+    ],
+    "summary": "Create Change Request",
+    "description": "把推演结果固化成变更申请（PENDING，必须人工审批才会改计划）。\n\n天数与金额由服务端重算，**不采信前端**——否则前端传个 0 就能把影响抹平。",
+    "operationId": "create_change_request_api_projects__project_id__change_requests_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Project Id"
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 2,
+       "maxLength": 120,
+       "title": "Title"
+      }
+     },
+     {
+      "name": "change_type",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "SCHEDULE",
+       "title": "Change Type"
+      }
+     },
+     {
+      "name": "reason",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 500
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Reason"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeImpactInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Create Change Request Api Projects  Project Id  Change Requests Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/operation/work-orders": {
    "get": {
     "tags": [
@@ -4407,7 +4615,7 @@
      "运营服务"
     ],
     "summary": "Work Order Stats",
-    "description": "工单统计（按类型 / 优先级 / 月份）。",
+    "description": "工单统计：聚合指标 + 按类型 / 优先级 / 月度分布。\n\n聚合指标（open / closed / completion_rate / timeout_* / avg_*）与 AI 工具\n共用 app/services/property_engine.py，页面与 AI 的数字必然一致。",
     "operationId": "work_order_stats_api_operation_work_orders_stats_by_type_get",
     "security": [
      {
@@ -4759,6 +4967,7 @@
      "运营服务"
     ],
     "summary": "Energy Records",
+    "description": "能耗记录明细。\n\nperiod（日间/夜间）按 record_hour 实时推导——原先前端会传这个参数，\n但后端没有接收，导致\"选了时段等于没选\"，属于静默失效的筛选条件。",
     "operationId": "energy_records_api_operation_energy_records_get",
     "security": [
      {
@@ -4812,6 +5021,22 @@
         }
        ],
        "title": "Energy Type"
+      }
+     },
+     {
+      "name": "period",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Period"
       }
      },
      {
@@ -5313,6 +5538,728 @@
     }
    }
   },
+  "/api/operating/metrics": {
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Operating Metrics",
+    "description": "经营指标 + 口径说明 + 数据质量。缺失数据返回 null 与原因，不填 0。",
+    "operationId": "operating_metrics_api_operating_metrics_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "park_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Park Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Operating Metrics Api Operating Metrics Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/spaces": {
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Scenario Spaces",
+    "description": "可用于推演的空间（空置优先）。挂牌价为推演默认值，非真实报价。",
+    "operationId": "scenario_spaces_api_operating_spaces_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "park_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Park Id"
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1,
+       "title": "Page"
+      }
+     },
+     {
+      "name": "page_size",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 200,
+       "minimum": 1,
+       "default": 20,
+       "title": "Page Size"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Scenario Spaces Api Operating Spaces Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/scenarios/compare": {
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Compare Scenarios",
+    "description": "三方案收益比较（只读推演，不落库、不改任何正式数据）。",
+    "operationId": "compare_scenarios_api_operating_scenarios_compare_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScenarioInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Compare Scenarios Api Operating Scenarios Compare Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/operating/scenarios": {
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Save Scenario",
+    "operationId": "save_scenario_api_operating_scenarios_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScenarioInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Save Scenario Api Operating Scenarios Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "List Scenarios",
+    "operationId": "list_scenarios_api_operating_scenarios_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1,
+       "title": "Page"
+      }
+     },
+     {
+      "name": "page_size",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 200,
+       "minimum": 1,
+       "default": 20,
+       "title": "Page Size"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response List Scenarios Api Operating Scenarios Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/renewal-risks": {
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Renewal Risks",
+    "description": "续租风险待核实清单（规则驱动，带证据链）。\n\n取数口径在 app/services/operating_service.py，与 Agent 工具共用同一实现——\n避免 API 与 AI 各写一遍导致数字分叉（合同到期曾因此出现 37/39 两个值）。",
+    "operationId": "renewal_risks_api_operating_renewal_risks_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "park_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Park Id"
+      }
+     },
+     {
+      "name": "window_days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 365,
+       "minimum": 1,
+       "default": 90,
+       "title": "Window Days"
+      }
+     },
+     {
+      "name": "level",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Level"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Renewal Risks Api Operating Renewal Risks Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/renewal-risks/{contract_id}/review": {
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Review Risk",
+    "description": "人工复核：确认为真实风险，或解除误报。规则必然有误报，这一步不可省。",
+    "operationId": "review_risk_api_operating_renewal_risks__contract_id__review_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "contract_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Contract Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Review Risk Api Operating Renewal Risks  Contract Id  Review Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/sla-summary": {
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Sla Summary",
+    "description": "SLA 概览：超期数、临近到期数、待催办数。工作台首屏用它，避免前端重复算。",
+    "operationId": "sla_summary_api_operating_sla_summary_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Sla Summary Api Operating Sla Summary Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/operating/actions": {
+   "get": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "List Actions",
+    "operationId": "list_actions_api_operating_actions_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "default": 1,
+       "title": "Page"
+      }
+     },
+     {
+      "name": "page_size",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 200,
+       "minimum": 1,
+       "default": 20,
+       "title": "Page Size"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response List Actions Api Operating Actions Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Create Action",
+    "description": "创建建议任务。创建即草稿，必须经审批才能进入执行（AI 不代批）。",
+    "operationId": "create_action_api_operating_actions_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ActionCreate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Create Action Api Operating Actions Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/actions/{action_id}/transition": {
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Transition Action",
+    "description": "推进任务状态。非法迁移、越权、自审一律拒绝。",
+    "operationId": "transition_action_api_operating_actions__action_id__transition_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "action_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Action Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TransitionInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Transition Action Api Operating Actions  Action Id  Transition Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/operating/actions/{action_id}/urge": {
+   "post": {
+    "tags": [
+     "经营决策"
+    ],
+    "summary": "Urge Action",
+    "description": "催办：只记录一条时间线并写审计，**不改任务状态**。\n\n为什么不放在 transition 里：催办不是状态迁移，混进去会让状态机多出\n「催办」这种假状态，越级校验也跟着变复杂。单独一个动作更清楚。",
+    "operationId": "urge_action_api_operating_actions__action_id__urge_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "action_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Action Id"
+      }
+     },
+     {
+      "name": "note",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 200
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Note"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Urge Action Api Operating Actions  Action Id  Urge Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/approvals": {
    "get": {
     "tags": [
@@ -5372,6 +6319,22 @@
         }
        ],
        "title": "Approval Type"
+      }
+     },
+     {
+      "name": "channel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Channel"
       }
      },
      {
@@ -6137,7 +7100,7 @@
      "AI 智能体"
     ],
     "summary": "Daily Insight",
-    "description": "AI 今日洞察：跨模块汇总当日最值得关注的事项。",
+    "description": "AI 今日洞察：跨模块汇总当日最值得关注的事项。\n\n返回的 conclusion / signals / suggestions 是前端「AI 每日洞察」面板真正渲染的字段。\n之前只返回 items，前端读 conclusion 永远是 undefined，于是整块显示\"暂无洞察结论\"。\n现在：规则先给出兜底结论；大模型可用时由它基于同一批 items 重写结论与建议。",
     "operationId": "daily_insight_api_agent_daily_insight_get",
     "security": [
      {
@@ -6305,6 +7268,35 @@
       }
      }
     }
+   }
+  },
+  "/api/agent/llm/status": {
+   "get": {
+    "tags": [
+     "AI 智能体"
+    ],
+    "summary": "Llm Status",
+    "description": "大模型连通性自检：给运维和演示现场一个\"到底通没通\"的明确答复。",
+    "operationId": "llm_status_api_agent_llm_status_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Llm Status Api Agent Llm Status Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
    }
   },
   "/api/data/catalog": {
@@ -8771,18 +9763,14 @@
      "系统"
     ],
     "summary": "Root",
-    "description": "服务根信息。",
+    "description": "服务根：有前端产物时直接返回 SPA，否则返回服务信息 JSON。",
     "operationId": "root__get",
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
-        "schema": {
-         "additionalProperties": true,
-         "type": "object",
-         "title": "Response Root  Get"
-        }
+        "schema": {}
        }
       }
      }
@@ -8840,6 +9828,135 @@
  },
  "components": {
   "schemas": {
+   "ActionCreate": {
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 2,
+      "title": "Title"
+     },
+     "park_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Park Id"
+     },
+     "source_type": {
+      "type": "string",
+      "pattern": "^(RENEWAL_RISK|SCENARIO|MANUAL)$",
+      "title": "Source Type",
+      "default": "MANUAL"
+     },
+     "source_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Id"
+     },
+     "task_template": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^(PROPERTY_FIX|LEASING_FOLLOWUP|ENTERPRISE_VISIT)$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Template"
+     },
+     "contract_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contract Id"
+     },
+     "enterprise_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enterprise Id"
+     },
+     "priority": {
+      "type": "string",
+      "pattern": "^(HIGH|MEDIUM|LOW)$",
+      "title": "Priority",
+      "default": "MEDIUM"
+     },
+     "owner_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Name"
+     },
+     "owner_role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Role"
+     },
+     "due_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due Date"
+     },
+     "sla_hours": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 720.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sla Hours"
+     }
+    },
+    "type": "object",
+    "required": [
+     "title"
+    ],
+    "title": "ActionCreate"
+   },
    "BillPayRequest": {
     "properties": {
      "amount": {
@@ -8881,6 +9998,37 @@
     ],
     "title": "BillPayRequest"
    },
+   "ChangeImpactInput": {
+    "properties": {
+     "scenarios": {
+      "items": {
+       "$ref": "#/components/schemas/ChangeScenarioItem"
+      },
+      "type": "array",
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Scenarios"
+     },
+     "daily_cost": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 1000000.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Daily Cost"
+     }
+    },
+    "type": "object",
+    "required": [
+     "scenarios"
+    ],
+    "title": "ChangeImpactInput"
+   },
    "ChangePasswordRequest": {
     "properties": {
      "old_password": {
@@ -8899,6 +10047,43 @@
      "new_password"
     ],
     "title": "ChangePasswordRequest"
+   },
+   "ChangeScenarioItem": {
+    "properties": {
+     "task_id": {
+      "type": "integer",
+      "title": "Task Id"
+     },
+     "delay_days": {
+      "type": "integer",
+      "maximum": 365.0,
+      "minimum": 0.0,
+      "title": "Delay Days"
+     },
+     "type": {
+      "type": "string",
+      "title": "Type",
+      "default": "SHUTDOWN"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "task_id",
+     "delay_days"
+    ],
+    "title": "ChangeScenarioItem"
    },
    "ChatRequest": {
     "properties": {
@@ -9001,6 +10186,131 @@
     ],
     "title": "LoginRequest"
    },
+   "ReviewInput": {
+    "properties": {
+     "decision": {
+      "type": "string",
+      "pattern": "^(CONFIRMED|DISMISSED)$",
+      "title": "Decision"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 500
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "decision"
+    ],
+    "title": "ReviewInput"
+   },
+   "ScenarioInput": {
+    "properties": {
+     "space_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Space Id"
+     },
+     "area": {
+      "type": "number",
+      "maximum": 200000.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Area"
+     },
+     "list_rent": {
+      "type": "number",
+      "maximum": 10000.0,
+      "exclusiveMinimum": 0.0,
+      "title": "List Rent"
+     },
+     "lease_months": {
+      "type": "integer",
+      "maximum": 240.0,
+      "minimum": 1.0,
+      "title": "Lease Months",
+      "default": 36
+     },
+     "vacancy_days": {
+      "type": "integer",
+      "maximum": 365.0,
+      "minimum": 0.0,
+      "title": "Vacancy Days",
+      "default": 60
+     },
+     "discount": {
+      "type": "number",
+      "maximum": 0.5,
+      "minimum": 0.0,
+      "title": "Discount",
+      "default": 0.0
+     },
+     "rent_free_months": {
+      "type": "integer",
+      "maximum": 12.0,
+      "minimum": 0.0,
+      "title": "Rent Free Months",
+      "default": 0
+     },
+     "commission_months": {
+      "type": "number",
+      "maximum": 6.0,
+      "minimum": 0.0,
+      "title": "Commission Months",
+      "default": 0.5
+     },
+     "fitout_per_sqm": {
+      "type": "number",
+      "maximum": 10000.0,
+      "minimum": 0.0,
+      "title": "Fitout Per Sqm",
+      "default": 0.0
+     },
+     "service_cost_monthly": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Service Cost Monthly",
+      "default": 0.0
+     },
+     "payment_cycle_days": {
+      "type": "integer",
+      "maximum": 180.0,
+      "minimum": 0.0,
+      "title": "Payment Cycle Days",
+      "default": 30
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "area",
+     "list_rent"
+    ],
+    "title": "ScenarioInput"
+   },
    "TokenResponse": {
     "properties": {
      "access_token": {
@@ -9029,6 +10339,43 @@
      "user"
     ],
     "title": "TokenResponse"
+   },
+   "TransitionInput": {
+    "properties": {
+     "to_status": {
+      "type": "string",
+      "title": "To Status"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 500
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "result_note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "to_status"
+    ],
+    "title": "TransitionInput"
    },
    "UserCreate": {
     "properties": {

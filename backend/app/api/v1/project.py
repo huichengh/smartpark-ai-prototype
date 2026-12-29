@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 
 from app.core.audit import write_audit
 from app.core.permissions import resolve_park_filter as resolve_park
@@ -48,6 +48,25 @@ METHOD_NAMES = {"WATERFALL": "瀑布式", "AGILE": "敏捷式", "HYBRID": "混�
 STATUS_NAMES = {"PLANNED": "计划中", "IN_PROGRESS": "进行中", "ON_HOLD": "已暂停",
                 "DELAYED": "已延期", "COMPLETED": "已完成", "CLOSED": "已关闭"}
 RISK_NAMES = {"LOW": "低", "MEDIUM": "中", "HIGH": "高", "CRITICAL": "重大"}
+
+
+def _get_project(db: DbSession, auth: CurrentAuth, project_id: int) -> Project:
+    """详情、推演和写操作使用同一组园区与项目范围。"""
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "项目不存在")
+    if not auth.can_access_park(p.park_id) or not auth.can_access_project(project_id):
+        raise HTTPException(403, "无权访问该项目数据")
+    return p
+
+
+def _plan_snapshot(p: Project) -> dict[str, Any]:
+    return {
+        "planned_end_date": p.planned_end_date.isoformat() if p.planned_end_date else None,
+        "baseline_end_date": p.baseline_end_date.isoformat() if p.baseline_end_date else None,
+        "budget": p.budget,
+        "approved_budget": p.approved_budget,
+    }
 
 
 def _project_row(p: Project, ms: tuple[int, int] | None = None) -> dict[str, Any]:
@@ -220,13 +239,7 @@ def portfolio(db: DbSession, auth: CurrentAuth, park_id: int | None = None) -> d
 def project_detail(project_id: int, db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
     """项目详情 + 全套指标（含 CPM 关键路径、EVM 挣值）。"""
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p:
-        raise HTTPException(404, "项目不存在")
-    if not auth.can_access_park(p.park_id):
-        raise HTTPException(403, "无权访问该项目数据")
-    if not auth.can_access_project(project_id):
-        raise HTTPException(403, "您的项目数据权限不包含该项目")
+    p = _get_project(db, auth, project_id)
 
     diag = project_engine.diagnose_project(db, p)
     cpm = project_engine.compute_critical_path(db, project_id)
@@ -240,10 +253,11 @@ def project_detail(project_id: int, db: DbSession, auth: CurrentAuth) -> dict[st
     issues = list(db.scalars(select(ProjectIssue).where(ProjectIssue.project_id == project_id)
                              .order_by(ProjectIssue.raised_date.desc())).all())
     changes = list(db.scalars(select(ProjectChange).where(ProjectChange.project_id == project_id)
-                              .order_by(ProjectChange.apply_date.desc())).all())
+                              .order_by(ProjectChange.apply_date.desc(), ProjectChange.id.desc())).all())
     costs = list(db.scalars(select(ProjectCost).where(ProjectCost.project_id == project_id)
                             .order_by(ProjectCost.occur_date)).all())
-    children = list(db.scalars(select(Project).where(Project.parent_project_id == project_id)).all())
+    children = [child for child in db.scalars(select(Project).where(Project.parent_project_id == project_id))
+                if auth.can_access_park(child.park_id) and auth.can_access_project(child.id)]
     ms_map = project_engine.milestone_stats(db, [p.id, *[c.id for c in children]])
 
     agile = None
@@ -303,11 +317,15 @@ def project_detail(project_id: int, db: DbSession, auth: CurrentAuth) -> dict[st
             "id": c.id, "change_code": c.change_code, "change_title": c.change_title,
             "change_type": c.change_type, "status": c.status,
             "change_reason": c.change_reason,
-            "impact_schedule_days": c.impact_schedule_days, "impact_cost": c.impact_cost,
+            "impact_schedule_days": c.impact_schedule_days,
+            "impact_cost": (c.after_snapshot or {}).get("cost_impact", c.impact_cost),
             "impact_scope": c.impact_scope, "impact_risk": c.impact_risk,
             "is_baseline_change": c.is_baseline_change,
             "new_baseline_version": c.new_baseline_version,
             "applicant_name": c.applicant_name,
+            "is_applicant": c.applicant_id == auth.user.id,
+            "can_decide": (c.status in ("PENDING", "IN_REVIEW") and c.applicant_id != auth.user.id
+                           and auth.has_perm("project", "APPROVE")),
             "apply_date": c.apply_date.isoformat() if c.apply_date else None,
             "approver_name": c.approver_name,
             "approve_date": c.approve_date.isoformat() if c.approve_date else None,
@@ -348,9 +366,7 @@ def _risk_row(r: ProjectRisk) -> dict[str, Any]:
 def project_gantt(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, Any]:
     """甘特图数据：WBS 任务 + 依赖关系 + 关键路径。"""
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    p = _get_project(db, auth, project_id)
     cpm = project_engine.compute_critical_path(db, project_id)
     wbs = list(db.scalars(select(WbsItem).where(WbsItem.project_id == project_id)
                           .order_by(WbsItem.sort_order)).all())
@@ -405,9 +421,7 @@ def project_gantt(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str
 def project_evm(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, Any]:
     """挣值分析（EVM）：EV / PV / AC / CPI / SPI / EAC / VAC + 12 个月趋势。"""
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    p = _get_project(db, auth, project_id)
     diag = project_engine.diagnose_project(db, p)
     cost = diag["cost"]
     costs = list(db.scalars(select(ProjectCost).where(ProjectCost.project_id == project_id)
@@ -465,9 +479,7 @@ def project_evm(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, 
 def project_risks(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, Any]:
     """风险登记册 + 5×5 概率影响矩阵。"""
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    _get_project(db, auth, project_id)
     risks = list(db.scalars(select(ProjectRisk).where(ProjectRisk.project_id == project_id)).all())
     matrix = [[0] * 5 for _ in range(5)]   # matrix[impact-1][prob-1]
     for r in risks:
@@ -498,11 +510,7 @@ def update_task_progress(project_id: int, task_id: int, progress: float,
                          note: str | None = None) -> dict[str, Any]:
     """更新 WBS 任务进度（联动项目进度、重算关键路径、写审计）。"""
     auth.require("project", "EDIT")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
-    if not auth.can_access_project(project_id):
-        raise HTTPException(403, "无该项目的数据权限")
+    p = _get_project(db, auth, project_id)
     if not 0 <= progress <= 100:
         raise HTTPException(400, "进度必须在 0~100 之间")
     w = db.get(WbsItem, task_id)
@@ -564,9 +572,7 @@ def update_task_progress(project_id: int, task_id: int, progress: float,
 def project_agile(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, Any]:
     """敏捷全景：Epic / Feature / User Story / Sprint / 燃尽图 / Velocity。"""
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    p = _get_project(db, auth, project_id)
     if p.management_method not in ("AGILE", "HYBRID"):
         raise HTTPException(400, f"项目「{p.project_name}」管理方式为 "
                                  f"{METHOD_NAMES.get(p.management_method)}，不适用敏捷视图")
@@ -641,9 +647,7 @@ def sprint_board(sprint_id: int, db: DbSession, auth: CurrentAuth) -> dict[str, 
     s = db.get(Sprint, sprint_id)
     if not s:
         raise HTTPException(404, "Sprint 不存在")
-    p = db.get(Project, s.project_id)
-    if p and not auth.can_access_park(p.park_id):
-        raise HTTPException(403, "无权访问该 Sprint")
+    p = _get_project(db, auth, s.project_id)
     tasks = list(db.scalars(select(SprintTask).where(SprintTask.sprint_id == sprint_id)
                             .order_by(SprintTask.column_order)).all())
     columns_order = ["TODO", "IN_PROGRESS", "TESTING", "DONE"]
@@ -708,11 +712,7 @@ def move_sprint_task(task_id: int, board_column: str, db: DbSession, auth: Curre
     s = db.get(Sprint, t.sprint_id)
     if not s:
         raise HTTPException(404, "任务未关联 Sprint")
-    p = db.get(Project, s.project_id)
-    if p and not auth.can_access_park(p.park_id):
-        raise HTTPException(403, "无权访问该任务")
-    if not auth.can_access_project(s.project_id):
-        raise HTTPException(403, "无该项目的数据权限")
+    _get_project(db, auth, s.project_id)
 
     before = t.board_column
     t.board_column = board_column
@@ -752,9 +752,7 @@ def move_sprint_task(task_id: int, board_column: str, db: DbSession, auth: Curre
 @router.get("/{project_id}/milestones")
 def project_milestones(db: DbSession, auth: CurrentAuth, project_id: int) -> dict[str, Any]:
     auth.require("project", "VIEW")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    _get_project(db, auth, project_id)
     ms = list(db.scalars(select(Milestone).where(Milestone.project_id == project_id)
                          .order_by(Milestone.sort_order)).all())
     today = dt.date.today()
@@ -787,39 +785,65 @@ def decide_change(project_id: int, change_id: int, decision: str, db: DbSession,
                   auth: CurrentAuth, comment: str | None = None) -> dict[str, Any]:
     """项目变更审批决策（高影响动作 → 必须 project:APPROVE 权限 + 审计）。"""
     auth.require("project", "APPROVE")
+    # 兼容旧前端的动作名与既有接口的状态名。
+    decision = {"APPROVE": "APPROVED", "REJECT": "REJECTED"}.get(decision, decision)
     if decision not in ("APPROVED", "REJECTED"):
         raise HTTPException(400, "decision 必须为 APPROVED 或 REJECTED")
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    p = _get_project(db, auth, project_id)
     c = db.get(ProjectChange, change_id)
     if not c or c.project_id != project_id:
         raise HTTPException(404, "变更记录不存在或不属于该项目")
+    if c.applicant_id == auth.user.id:
+        raise HTTPException(403, "请由另一位具备项目审批权限的人员处理该申请")
     if c.status not in ("PENDING", "IN_REVIEW"):
-        raise HTTPException(400, f"变更当前状态为 {c.status}，不可重复决策")
+        raise HTTPException(409, f"变更当前状态为 {c.status}，不可重复决策")
 
-    before = c.status
-    c.status = decision
-    c.approve_date = dt.date.today()
-    c.approver_name = auth.user.real_name
-    c.approve_comment = comment
-
-    # 变更批准 → 真实影响项目基线与预算
+    before = {"status": c.status, **_plan_snapshot(p)}
     impact_note = ""
     if decision == "APPROVED":
+        # 旧单据可能只保存了部分字段。基准已变化时避免把过期推演直接套到新计划上。
+        if any(before[k] != v for k, v in (c.before_snapshot or {}).items()
+               if k in before and k != "status"):
+            raise HTTPException(409, "项目计划或预算已变化，请驳回此单并重新推演")
+        if c.impact_schedule_days and not (p.planned_end_date or p.baseline_end_date):
+            raise HTTPException(409, "缺少计划完工日，请先补齐项目计划")
+
+    # 两个审批人同时打开同一单据时，只有一次状态迁移能成功。
+    claimed = db.execute(update(ProjectChange).where(
+        ProjectChange.id == c.id, ProjectChange.status == c.status
+    ).values(status=decision, approve_date=dt.datetime.now(), approver_name=auth.user.real_name,
+             approve_comment=comment))
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "该申请已被处理，请刷新变更记录")
+
+    if decision == "APPROVED":
+        changes = {}
         if c.impact_schedule_days:
-            base = p.baseline_end_date or p.planned_end_date
-            if base:
-                p.baseline_end_date = base
-                p.planned_end_date = base + dt.timedelta(days=c.impact_schedule_days)
-                impact_note += f"计划完工日期顺延 {c.impact_schedule_days} 天；"
+            end = (p.planned_end_date or p.baseline_end_date) + dt.timedelta(days=c.impact_schedule_days)
+            changes["planned_end_date"] = end
+            if c.is_baseline_change:
+                changes["baseline_end_date"] = end
+            impact_note += f"计划完工日调整至 {end.isoformat()}；"
         if c.impact_cost:
-            p.budget = round((p.budget or 0) + c.impact_cost, 2)
-            impact_note += f"项目预算增加 {c.impact_cost:,.2f} 元；"
+            changes["budget"] = round(p.budget + c.impact_cost, 2)
+            changes["approved_budget"] = round((p.approved_budget or p.budget) + c.impact_cost, 2)
+            impact_note += f"批准预算调整至 {changes['approved_budget']:,.2f} 元；"
+        if changes:
+            applied = db.execute(update(Project).where(
+                Project.id == p.id, Project.planned_end_date == p.planned_end_date,
+                Project.baseline_end_date == p.baseline_end_date,
+                Project.budget == p.budget, Project.approved_budget == p.approved_budget,
+            ).values(**changes))
+            if applied.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "项目已被其他人更新，请刷新后重新核对")
+            db.refresh(p)
+        c.after_snapshot = {**(c.after_snapshot or {}), **_plan_snapshot(p)}
 
     write_audit(db, module="project", action="APPROVE", auth=auth, object_type="ProjectChange",
                 object_id=c.id, object_name=f"{c.change_code} {c.change_title}",
-                before_value={"status": before}, after_value={"status": decision},
+                before_value=before, after_value={"status": decision, **_plan_snapshot(p)},
                 change_summary=(f"变更审批结论：{'同意' if decision == 'APPROVED' else '驳回'}"
                                 f"；{impact_note}{comment or ''}"),
                 approval_info=f"审批人：{auth.user.real_name}（{auth.role_label}）",
@@ -855,9 +879,7 @@ class ChangeImpactInput(BaseModel):
 
 def _run_change_simulation(db, auth, project_id: int, payload: ChangeImpactInput) -> tuple[Any, dict]:
     """加载网络 → 纯函数推演。返回 (project, simulation)。"""
-    p = db.get(Project, project_id)
-    if not p or not auth.can_access_park(p.park_id):
-        raise HTTPException(404, "项目不存在或无权访问")
+    p = _get_project(db, auth, project_id)
 
     net = project_engine.build_network(db, project_id)
     if not net["leaves"]:
@@ -928,12 +950,7 @@ def create_change_request(project_id: int, payload: ChangeImpactInput,
 
     seq = len(list(db.scalars(select(ProjectChange)
                               .where(ProjectChange.project_id == project_id)).all())) + 1
-    before = {
-        "planned_end_date": (p.planned_end_date.isoformat() if p.planned_end_date else None),
-        "baseline_end_date": (p.baseline_end_date.isoformat() if p.baseline_end_date else None),
-        "budget": p.budget,
-        "duration_days": sim["baseline"]["duration_days"],
-    }
+    before = {**_plan_snapshot(p), "duration_days": sim["baseline"]["duration_days"]}
     after = {
         "duration_days": sim["adjusted"]["duration_days"],
         "schedule_shift_days": sim["schedule_shift_days"],
@@ -965,13 +982,14 @@ def create_change_request(project_id: int, payload: ChangeImpactInput,
     )
     db.add(obj)
     db.flush()
+    cost_text = "未测算" if sim["cost_impact"] is None else f"{obj.impact_cost:,.2f} 元"
     write_audit(db, module="project", action="ADD", auth=auth, object_type="ProjectChange",
                 object_id=obj.id, object_name=f"{obj.change_code} {obj.change_title}",
                 change_summary=(f"提交变更申请：工期顺延 {obj.impact_schedule_days} 天"
-                                f"，成本影响 {obj.impact_cost:,.2f} 元（待审批）"),
+                                f"，成本影响 {cost_text}（待审批）"),
                 source="USER")
     db.commit()
     return {"id": obj.id, "change_code": obj.change_code, "status": obj.status,
             "impact_schedule_days": obj.impact_schedule_days,
-            "impact_cost": obj.impact_cost,
+            "impact_cost": sim["cost_impact"],
             "message": "变更申请已提交，需审批通过后才会更新项目基线"}

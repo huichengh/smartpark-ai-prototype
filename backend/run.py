@@ -44,28 +44,29 @@ def _deploy_ports(args: argparse.Namespace) -> tuple[str, int]:
 
 
 def _bootstrap_demo_data() -> None:
-    """数据库为空时自动生成演示数据。
+    """仅在空的 SQLite 演示库中自动生成数据，普通启动绝不清表。"""
+    from sqlalchemy import select
 
-    放在启动阶段而不是要求人先记得跑 --seed：clone 下来直接 `python run.py` 就能用；
-    云沙箱部署时同样拿不到本地已生成的库，也要在这里自举。
-    已有数据时是毫秒级的空操作。
-    """
-    from sqlalchemy import func, select
-
-    from app.core.database import SessionLocal
+    from app.core.database import Base, SessionLocal, engine
     from app.models import Park
 
-    db = SessionLocal()
-    try:
-        if (db.scalar(select(func.count(Park.id))) or 0) > 0:
+    if engine.dialect.name != "sqlite":
+        return
+    # 此处早于 FastAPI startup，首次克隆时连 parks 表也没有。
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        if db.scalar(select(Park.id).limit(1)) is not None:
             return
-    finally:
-        db.close()
+        # 缺少园区不等于整库为空，例如只导入过组织或用户的库。
+        for table in Base.metadata.tables.values():
+            if db.execute(select(1).select_from(table).limit(1)).first():
+                print(f"[seed] {table.name} 已有数据，跳过自动初始化。", flush=True)
+                return
 
     print("[seed] 检测到演示数据为空，正在生成（约 40 秒，仅首次）…", flush=True)
     from app.seed import seed_data
 
-    seed_data.main()
+    seed_data.main(reset=False)
     print("[seed] 演示数据生成完成。", flush=True)
 
 
