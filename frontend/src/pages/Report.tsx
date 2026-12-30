@@ -16,6 +16,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, KpiCard, Loading,
   PageHeader, Panel, Segmented, Tag, Field, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Download, FileBarChart, FileText, RefreshCw, Sparkles } from 'lucide-react'
 
@@ -187,7 +188,7 @@ export default function Report() {
     <div className="space-y-5">
       <PageHeader
         title="报表中心"
-        desc="园区经营月报、项目报告与历史归档；所有指标由后端实时汇总，附口径说明与同比环比。"
+        desc="生成园区月报和项目报告，查阅或导出历史归档。"
         demo
         extra={
           <Btn variant="ghost" onClick={() => { monthly.reload(); archive.reload(); summaryR.reload() }}>
@@ -512,17 +513,7 @@ export default function Report() {
             />
 
             {Number(archive.data?.pages) > 1 && (
-              <div className="flex items-center justify-between border-t border-white/8 px-5 py-3">
-                <span className="text-xs text-slate-500">
-                  第 {archive.data?.page ?? page} / {archive.data?.pages} 页
-                </span>
-                <div className="flex gap-2">
-                  <Btn size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-                  <Btn size="sm" disabled={page >= Number(archive.data?.pages ?? 1)} onClick={() => setPage((p) => p + 1)}>
-                    下一页
-                  </Btn>
-                </div>
-              </div>
+              <div className="border-t border-white/8 px-4 py-3"><Pagination page={page} pages={Number(archive.data?.pages)} total={archive.data?.total} onChange={setPage} /></div>
             )}
           </Panel>
 

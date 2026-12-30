@@ -358,12 +358,21 @@ def _sla_state(a: OperatingAction, today: dt.date) -> dict[str, Any]:
     }
 
 
-@router.get("/sla-summary")
-def sla_summary(db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
-    """SLA 概览：超期数、临近到期数、待催办数。工作台首屏用它，避免前端重复算。"""
-    auth.require("operating", "VIEW")
+def _action_query(auth, park_id: int | None):
+    """任务列表与时限统计共享用户、企业及园区过滤条件。"""
+    park_id = resolve_park(auth, park_id)
     q = _ent_scope(_scope(select(OperatingAction), auth, OperatingAction),
                    auth, OperatingAction.enterprise_id)
+    if park_id is not None:
+        q = q.where(OperatingAction.park_id == park_id)
+    return q
+
+
+@router.get("/sla-summary")
+def sla_summary(db: DbSession, auth: CurrentAuth, park_id: int | None = None) -> dict[str, Any]:
+    """SLA 概览：超期数、临近到期数、待催办数。工作台首屏用它，避免前端重复算。"""
+    auth.require("operating", "VIEW")
+    q = _action_query(auth, park_id)
     rows = [a for a in db.scalars(q).all() if a.status not in TERMINAL_STATUSES]
     today = dt.date.today()
     overdue = [a for a in rows if a.due_date and a.due_date < today]
@@ -384,10 +393,10 @@ def sla_summary(db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
 
 @router.get("/actions")
 def list_actions(db: DbSession, auth: CurrentAuth, status: str | None = None,
+                 park_id: int | None = None,
                  page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200)) -> dict[str, Any]:
     auth.require("operating", "VIEW")
-    q = _ent_scope(_scope(select(OperatingAction), auth, OperatingAction),
-                   auth, OperatingAction.enterprise_id)
+    q = _action_query(auth, park_id)
     if status:
         q = q.where(OperatingAction.status == status)
     rows = list(db.scalars(q.order_by(OperatingAction.id.desc())).all())
@@ -402,6 +411,7 @@ def list_actions(db: DbSession, auth: CurrentAuth, status: str | None = None,
         "due_date": a.due_date.isoformat() if a.due_date else None,
         "sla_hours": a.sla_hours,
         "created_by_name": a.created_by_name,
+        "is_creator": a.created_by_id == auth.user.id,
         "approved_by_name": a.approved_by_name,
         "created_at": a.created_at.isoformat() if a.created_at else None,
         "closed_at": a.closed_at.isoformat() if a.closed_at else None,

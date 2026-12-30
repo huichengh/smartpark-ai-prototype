@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, Field, KpiCard, Loading, ErrorState,
   PageHeader, Panel, ProgressBar, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, funnelOption, pieOption, rankBarOption } from '@/components/Charts'
 
@@ -141,8 +142,8 @@ export default function Leasing() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="招商管理"
-        desc="线索漏斗、渠道效能与停滞预警，阶段转化率由后端按线索台账实时计算。"
+        title="招商运营管理"
+        desc="跟进招商线索，比较各渠道转化情况，找出长期停滞的商机。"
         demo
         extra={<Btn variant="ghost" onClick={() => { funnel.reload(); leads.reload(); channels.reload() }}>刷新</Btn>}
       />
@@ -269,9 +270,7 @@ export default function Leasing() {
         subtitle={`共 ${total} 条线索`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

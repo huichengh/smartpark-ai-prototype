@@ -247,9 +247,8 @@ def list_approvals(db: DbSession, auth: CurrentAuth,
     return result
 
 
-@router.get("/todo")
-def my_todo(db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
-    """我的待办审批（按当前审批人/角色匹配）。"""
+def _my_pending(db: DbSession, auth: CurrentAuth):
+    """角标与待办页共用审批角色、步骤和园区权限判断。"""
     auth.require("approval", "VIEW")
     q = select(ApprovalRequest).where(ApprovalRequest.status.in_(["PENDING", "IN_REVIEW"]))
     vis = auth.visible_park_ids()
@@ -257,7 +256,20 @@ def my_todo(db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
         q = q.where(ApprovalRequest.park_id.in_(vis)) if vis else q.where(ApprovalRequest.id == -1)
     rows = list(db.scalars(q.order_by(ApprovalRequest.apply_at)).all())
     role_map = _step_role_map(db, [r.id for r in rows])
-    mine = [r for r in rows if can_approve(auth, r, role_map)]
+    return [r for r in rows if can_approve(auth, r, role_map)], role_map
+
+
+@router.get("/todo-count")
+def todo_count(db: DbSession, auth: CurrentAuth) -> dict[str, int]:
+    """导航只取总数，避免轮询时展开每张审批单的完整详情。"""
+    mine, _ = _my_pending(db, auth)
+    return {"total": len(mine)}
+
+
+@router.get("/todo")
+def my_todo(db: DbSession, auth: CurrentAuth) -> dict[str, Any]:
+    """我的待办审批（按当前审批人/角色匹配）。"""
+    mine, role_map = _my_pending(db, auth)
     today = dt.date.today()
     return {
         "items": [{

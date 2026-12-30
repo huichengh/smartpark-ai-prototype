@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls, cx,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, lineOption, pieOption } from '@/components/Charts'
 
@@ -166,7 +167,7 @@ export default function Operations() {
     <div className="space-y-5">
       <PageHeader
         title="物业运维"
-        desc="工单受理、SLA 超时、设备台账与维保到期预警，全部由后端基于运维台账统计。"
+        desc="跟进工单处理时限，查看设备状态与维保计划。"
         demo
         extra={<Btn variant="ghost" onClick={() => { orders.reload(); devices.reload(); stats.reload() }}>刷新</Btn>}
       />
@@ -213,15 +214,13 @@ export default function Operations() {
         title={tab === 'order' ? '工单台账' : '设备台账'}
         subtitle={`共 ${total} 条`}
         extra={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Btn size="sm" variant={tab === 'order' ? 'primary' : 'ghost'}
                  onClick={() => { setTab('order'); setPage(1) }}>工单</Btn>
             <Btn size="sm" variant={tab === 'device' ? 'primary' : 'ghost'}
                  onClick={() => { setTab('device'); setPage(1) }}>设备</Btn>
             <span className="mx-1 h-4 w-px bg-white/10" />
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

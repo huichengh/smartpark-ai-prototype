@@ -10,11 +10,14 @@
  *    任务必须经审批才能进入执行，AI 不代批。
  */
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, CalendarCheck2, ChartNoAxesCombined, Lightbulb, ShieldAlert } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 import { operatingApi } from '@/api/modules'
 import { useAsync, pushToast } from '@/hooks/useAsync'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, Segmented, Tag, Term, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, lineOption } from '@/components/Charts'
 
@@ -61,13 +64,15 @@ export default function Operating() {
   // 首屏就是三栏工作台：以"今天该做什么"组织，而不是以模块列表组织。
   const [tab, setTab] = useState<Tab>('workspace')
   // 从工作台的"收益机会"点进来时，把空间带到沙盘页，避免用户重新找一遍。
-  const [sandboxSpace, setSandboxSpace] = useState<number | null>(null)
+  const { activeParkId } = useAuth()
+  const [sandboxSpace, setSandboxSpace] = useState<{ id: number; park: number | null } | null>(null)
+  useEffect(() => setSandboxSpace(null), [activeParkId])
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="经营决策工作台"
-        desc="一张屏看完：今天要处理什么、哪块空间能多赚钱、下一步该谁去做。"
+        desc="跟进到期合同和待办任务，比较空置空间的招商方案。"
         demo
       />
       <Segmented<Tab>
@@ -82,15 +87,15 @@ export default function Operating() {
         ]}
       />
       {tab === 'workspace' && (
-        <Workspace
-          onOpenSandbox={(id) => { setSandboxSpace(id); setTab('sandbox') }}
+        <Workspace key={activeParkId ?? 'all'}
+          onOpenSandbox={(id) => { setSandboxSpace({ id, park: activeParkId }); setTab('sandbox') }}
           onOpenTab={setTab}
         />
       )}
-      {tab === 'overview' && <Overview />}
-      {tab === 'sandbox' && <Sandbox presetSpaceId={sandboxSpace} />}
-      {tab === 'risk' && <RiskList />}
-      {tab === 'actions' && <Actions />}
+      {tab === 'overview' && <Overview key={activeParkId ?? 'all'} />}
+      {tab === 'sandbox' && <Sandbox key={activeParkId ?? 'all'} presetSpaceId={sandboxSpace?.park === activeParkId ? sandboxSpace.id : null} />}
+      {tab === 'risk' && <RiskList key={activeParkId ?? 'all'} />}
+      {tab === 'actions' && <Actions key={activeParkId ?? 'all'} />}
     </div>
   )
 }
@@ -111,20 +116,20 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
   onOpenSandbox: (spaceId: number) => void
   onOpenTab: (t: Tab) => void
 }) {
-  const metrics = useAsync(() => operatingApi.metrics(), [])
-  const riskData = useAsync(() => operatingApi.renewalRisks({ window_days: 90 }), [])
-  const spaceData = useAsync(() => operatingApi.spaces({ page_size: 6 }), [])
-  const actionData = useAsync(() => operatingApi.actions({ page_size: 50 }), [])
+  const { activeParkId, can } = useAuth()
+  const park_id = activeParkId ?? undefined
+  const metrics = useAsync(() => operatingApi.metrics({ park_id }), [park_id])
+  const riskData = useAsync(() => operatingApi.renewalRisks({ park_id, window_days: 90 }), [park_id])
+  const spaceData = useAsync(() => operatingApi.spaces({ park_id, page_size: 6 }), [park_id])
+  const actionData = useAsync(() => operatingApi.actions({ park_id, status: 'PENDING_APPROVAL', page_size: 3 }), [park_id])
   const [busy, setBusy] = useState<string | null>(null)
 
-  const sla = useAsync(() => operatingApi.slaSummary(), [])
+  const sla = useAsync(() => operatingApi.slaSummary({ park_id }), [park_id])
   const kpis = (metrics.data?.kpis ?? []).slice(0, 4)
   const risks: any[] = (riskData.data?.items ?? [])
     .filter((x: any) => x.level === 'HIGH' || x.level === 'MEDIUM')
-  const actions: any[] = actionData.data?.items ?? []
-  const pending = actions.filter((a) => a.status === 'PENDING_APPROVAL')
-  // 超期由后端判定（含"已结束状态不算超期"的口径），前端不再自己比日期
-  const overdue = actions.filter((a) => a.overdue)
+  const pending: any[] = actionData.data?.items ?? []
+  const overdue: any[] = sla.data?.items ?? []
   const opportunities: any[] = (spaceData.data?.items ?? []).slice(0, 4)
 
   const createFollowUp = async (risk: any) => {
@@ -140,6 +145,7 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
       })
       pushToast('ok', '已创建回访任务（草稿），需审批后才能执行')
       actionData.reload()
+      sla.reload()
     } catch (e: any) {
       pushToast('err', e?.message || '创建任务失败')
     } finally {
@@ -147,10 +153,17 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
     }
   }
 
+  const sources = [metrics, riskData, spaceData, actionData, sla]
+  const failed = sources.find(source => source.error)
+  if (failed) return <Panel><ErrorState error={failed.error} onRetry={failed.reload} /></Panel>
+  if (sources.some(source => source.loading && !source.data)) {
+    return <Panel><Loading text="正在汇总当前园区的经营数据…" /></Panel>
+  }
+
   return (
     <div className="space-y-4">
       {/* 顶部四项主 KPI：每项都带口径 */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k: any) => (
           <KpiCard key={k.key} label={k.label}
                    value={k.value == null ? '—' : fmt(k.value, k.unit === '%' ? 2 : 0)}
@@ -164,7 +177,7 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
       <div className="grid gap-4 lg:grid-cols-12">
         {/* ---------------- 左：待办与风险 ---------------- */}
         <div className="space-y-4 lg:col-span-3">
-          <Panel title="今天要处理" subtitle={
+          <Panel icon={<CalendarCheck2 size={17} />} title="今日待办" subtitle={
             sla.data ? `超期 ${sla.data.overdue} · 3 天内到期 ${sla.data.due_within_3_days} · 未催办 ${sla.data.overdue_without_urge}`
                      : '逾期与待审批优先'
           }>
@@ -200,10 +213,11 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
           </Panel>
 
           <Panel
+            icon={<ShieldAlert size={17} />}
             title={`续租风险（${risks.length}）`}
             subtitle={
-              <Term explain="这是按规则打的分，不是统计出来的退租概率。没有带标签的历史数据，报一个百分比出来就是编的。">
-                规则标签，非概率
+              <Term explain="等级取决于合同触发的风险规则，无法据此推算退租概率。">
+                按风险规则分级
               </Term>
             }
           >
@@ -214,11 +228,9 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
                 {risks.slice(0, 5).map((r) => (
                   <li key={r.contract_id} className="rounded-lg border border-white/8 px-3 py-2">
                     <button className="w-full text-left" onClick={() => onOpenTab('risk')}>
-                      <div className="flex items-center gap-2">
-                        <Tag tone={LEVEL_TONE[r.level] as any}>{r.level_label}</Tag>
-                        <span className="text-sm text-slate-200">{r.enterprise_name}</span>
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500">
+                      <p className="text-[13px] text-slate-200">{r.enterprise_name}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <Tag tone={LEVEL_TONE[r.level]}>{r.level_label}</Tag>
                         {daysLabel(r.days_left)} · {r.signal_count} 条信号
                       </div>
                     </button>
@@ -231,7 +243,7 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
 
         {/* ---------------- 中：资产收益机会 ---------------- */}
         <div className="space-y-4 lg:col-span-5">
-          <Panel title="资产收益机会" subtitle="空置面积优先，点进沙盘可直接推演">
+          <Panel icon={<ChartNoAxesCombined size={17} />} title="资产收益机会" subtitle="优先展示大面积空置房源">
             {spaceData.loading ? <Loading inline /> : opportunities.length === 0 ? (
               <EmptyState text="暂无可推演的空置空间" hint="若确认有空间，请检查空间台账的面积与状态是否已录入" />
             ) : (
@@ -247,13 +259,11 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
                         空置 {sp.vacant_days ?? '—'} 天
                       </span>
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <Btn size="sm" variant="ghost" onClick={() => onOpenSandbox(sp.id)}>
-                        测算招商方案
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-slate-500">对比三种招商方案</span>
+                      <Btn size="sm" className="text-brand-300" onClick={() => onOpenSandbox(sp.id)}>
+                        测算招商方案 <ArrowUpRight size={14} />
                       </Btn>
-                      <span className="text-xs text-slate-500">
-                        三方案对比 · 结果由确定性引擎计算
-                      </span>
                     </div>
                   </div>
                 ))}
@@ -262,8 +272,7 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
           </Panel>
 
           <Panel
-            title={<Term explain="同一个指标在驾驶舱、沙盘、报表里用的是同一套算法，不会出现三个部门三个数。">口径</Term>}
-            subtitle="每个数字都能说清是怎么算出来的"
+            title="指标口径"
           >
             <ul className="space-y-1 text-xs text-slate-400">
               {(metrics.data?.kpis ?? []).map((k: any) => (
@@ -278,7 +287,7 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
 
         {/* ---------------- 右：推荐行动 ---------------- */}
         <div className="space-y-4 lg:col-span-4">
-          <Panel title="推荐行动" subtitle="由左侧信号派生，每条都能回溯依据">
+          <Panel icon={<Lightbulb size={17} />} title="推荐行动" subtitle="按续租风险和空置时间安排跟进">
             {(risks.length === 0 && opportunities.length === 0 && pending.length === 0) ? (
               <div className="rounded-lg border border-state-ok/25 bg-state-ok/[0.06] px-3 py-4 text-sm text-state-ok">
                 暂无需要立即处理的事项
@@ -296,10 +305,10 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
                     </div>
                     <div className="mt-1 text-xs text-slate-500">建议责任人：企业服务专员</div>
                     <div className="mt-2 flex gap-2">
-                      <Btn size="sm" onClick={() => createFollowUp(r)}
+                      {can('operating', 'ADD') && <Btn size="sm" onClick={() => createFollowUp(r)}
                            disabled={busy === `risk-${r.contract_id}`}>
                         {busy === `risk-${r.contract_id}` ? '创建中…' : '创建回访任务'}
-                      </Btn>
+                      </Btn>}
                       <Btn size="sm" variant="ghost" onClick={() => onOpenTab('risk')}>看证据</Btn>
                     </div>
                   </li>
@@ -345,7 +354,8 @@ function Workspace({ onOpenSandbox, onOpenTab }: {
 
 /* ------------------------------------------------------------------ 概览 */
 function Overview() {
-  const { data, loading, error } = useAsync(() => operatingApi.metrics(), [])
+  const park_id = useAuth().activeParkId ?? undefined
+  const { data, loading, error } = useAsync(() => operatingApi.metrics({ park_id }), [park_id])
   if (loading) return <Loading />
   if (error) return <ErrorState error={error} />
 
@@ -401,6 +411,7 @@ const DEFAULT_FORM = {
 }
 
 function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
+  const park_id = useAuth().activeParkId ?? undefined
   const [form, setForm] = useState({ ...DEFAULT_FORM })
   const [spaceId, setSpaceId] = useState<number | null>(presetSpaceId ?? null)
   // 台账里的空置天数可能远超可推演上限（演示库里就有 500+ 天的空间）。
@@ -408,7 +419,7 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
   const [vacancyNote, setVacancyNote] = useState<string>('')
   const [result, setResult] = useState<any>(null)
   const [busy, setBusy] = useState(false)
-  const { data: spacePage } = useAsync(() => operatingApi.spaces({ page_size: 50 }), [])
+  const { data: spacePage } = useAsync(() => operatingApi.spaces({ park_id, page_size: 50 }), [park_id])
 
   const spaces = spacePage?.items ?? []
 
@@ -420,6 +431,12 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
   }, [presetSpaceId, spacePage])
 
   const pickSpace = (id: number) => {
+    setResult(null)
+    if (!id) {
+      setSpaceId(null)
+      setVacancyNote('')
+      return
+    }
     const s = spaces.find((x: any) => x.id === id)
     if (!s) return
     setSpaceId(id)
@@ -466,10 +483,10 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
 
   return (
     <div className="space-y-5">
-      <Panel title="推演参数" subtitle="默认值仅为演示假设；空置期是「从今天到起租」的月数来源">
+      <Panel title="推演参数" subtitle="选择空置房源或手动填写参数，预计空置天数从今天算至起租日。">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="选择空间（自动带出面积与挂牌价）">
-            <select className={inputCls} value={spaceId ?? ''}
+            <select className={inputCls} disabled={busy} value={spaceId ?? ''}
                     onChange={(e) => pickSpace(Number(e.target.value))}>
               <option value="">不选，手动填写</option>
               {spaces.map((s: any) => (
@@ -492,7 +509,8 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
                 type="number"
                 step="any"
                 value={(form as any)[key]}
-                onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })}
+                disabled={busy}
+                onChange={(e) => { setResult(null); setForm({ ...form, [key]: Number(e.target.value) }) }}
               />
             </Field>
           ))}
@@ -505,7 +523,7 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Btn onClick={run} disabled={busy}>{busy ? '推演中…' : '生成三方案对比'}</Btn>
           <span className="text-xs text-slate-500">
-            让价超过 50%、免租期 ≥ 租期等异常输入会被后端拒算并说明原因，不会返回兜底数字。
+            让价比例最高 50%，免租期需短于租期。
           </span>
         </div>
       </Panel>
@@ -589,13 +607,17 @@ function Sandbox({ presetSpaceId }: { presetSpaceId?: number | null } = {}) {
 
 /* ------------------------------------------------------------------ 风险 */
 function RiskList() {
+  const { activeParkId, can } = useAuth()
+  const park_id = activeParkId ?? undefined
+  const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<number | null>(null)
-  const { data, loading, error, reload } = useAsync(() => operatingApi.renewalRisks({ window_days: 90 }), [])
+  const { data, loading, error, reload } = useAsync(() => operatingApi.renewalRisks({ park_id, window_days: 90 }), [park_id])
   if (loading) return <Loading />
   if (error) return <ErrorState error={error} />
 
   const review = async (id: number, decision: 'CONFIRMED' | 'DISMISSED') => {
-    const reason = decision === 'DISMISSED' ? window.prompt('请填写解除误报的理由（会被记录）') ?? '' : undefined
+    const reason = decision === 'DISMISSED' ? window.prompt('请填写误报理由')?.trim() : undefined
+    if (decision === 'DISMISSED' && !reason) return
     try {
       await operatingApi.reviewRisk(id, decision, reason)
       pushToast('ok', decision === 'DISMISSED' ? '已标记为误报' : '已确认为真实风险')
@@ -609,6 +631,8 @@ function RiskList() {
     <div className="space-y-4">
       <Panel
         title={`续租风险待核实（${data?.total ?? 0}）`}
+        extra={<Pagination page={page} pages={Math.ceil((data?.items?.length ?? 0) / 15)}
+          onChange={n => { setPage(n); setExpanded(null) }} />}
         subtitle={
           <Term explain="每条风险都由到期天数、逾期账单、未闭环工单等具体信号累加得出，可逐条点开看原始记录。">
             规则标签，不是统计概率；每条结论都能回溯到原始记录
@@ -623,7 +647,8 @@ function RiskList() {
         </div>
 
         <div className="space-y-2">
-          {(data?.items ?? []).slice(0, 50).map((r: any) => (
+          {!data?.items?.length && <EmptyState text="当前园区暂无待核实的续租风险" />}
+          {(data?.items ?? []).slice((page - 1) * 15, page * 15).map((r: any) => (
             <div key={r.contract_id} className="rounded-lg border border-white/8 bg-white/[0.02]">
               <button
                 className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left"
@@ -660,10 +685,12 @@ function RiskList() {
                     <div className="mt-2 text-state-warn">证据不足：{r.missing_data.join('；')}</div>
                   )}
                   <div className="mt-3 flex gap-2">
-                    <Btn size="sm" onClick={() => review(r.contract_id, 'CONFIRMED')}>确认风险</Btn>
-                    <Btn size="sm" variant="ghost" onClick={() => review(r.contract_id, 'DISMISSED')}>
-                      解除误报
-                    </Btn>
+                    {can('operating', 'EDIT') && <>
+                      <Btn size="sm" onClick={() => review(r.contract_id, 'CONFIRMED')}>确认风险</Btn>
+                      <Btn size="sm" variant="ghost" onClick={() => review(r.contract_id, 'DISMISSED')}>
+                        解除误报
+                      </Btn>
+                    </>}
                     {r.review && (
                       <span className="self-center text-slate-500">
                         已复核：{r.review.decision === 'DISMISSED' ? '误报' : '确认'}（{r.review.decided_by_name}）
@@ -683,7 +710,10 @@ function RiskList() {
 
 /* ------------------------------------------------------------------ 任务 */
 function Actions() {
-  const { data, loading, error, reload } = useAsync(() => operatingApi.actions({ page_size: 50 }), [])
+  const { activeParkId, can } = useAuth()
+  const park_id = activeParkId ?? undefined
+  const [page, setPage] = useState(1)
+  const { data, loading, error, reload } = useAsync(() => operatingApi.actions({ park_id, page, page_size: 15 }), [park_id, page])
   if (loading) return <Loading />
   if (error) return <ErrorState error={error} />
 
@@ -711,10 +741,11 @@ function Actions() {
   return (
     <Panel
       title={`执行任务（${data?.total ?? 0}）`}
-      subtitle="建议单 → 审批 → 执行 → 验收 → 关闭；审批人不能是创建人"
+      subtitle="建议单 → 审批 → 执行 → 验收 → 关闭。创建人不能审批自己的任务。"
+      extra={<Pagination page={page} pages={Math.ceil((data?.total ?? 0) / 15)} onChange={setPage} />}
     >
       {!data?.items?.length ? (
-        <EmptyState text="还没有执行任务" hint="从「续租风险」中确认风险后即可创建跟进任务" />
+        <EmptyState text="还没有执行任务" hint="可在「经营工作台」的回访建议中创建跟进任务" />
       ) : (
         <DataTable<any>
           columns={[
@@ -735,12 +766,14 @@ function Actions() {
             { key: 'created_by_name', title: '创建人' },
             { key: 'op', title: '操作', render: (r) => {
               const next = NEXT_ACTION[r.status]
+              const approval = next && ['APPROVED', 'CLOSED'].includes(next[0])
+              const waiting = approval && (r.is_creator || !can('operating', 'APPROVE'))
               return (
-                <span className="inline-flex gap-1">
-                  {next
-                    ? <Btn size="sm" variant="ghost" onClick={() => advance(r, next[0])}>{next[1]}</Btn>
-                    : <span className="self-center text-slate-500">已结束</span>}
-                  {!r.terminal && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  {waiting ? <span className="text-xs text-slate-400">等待其他审批人处理</span>
+                    : next ? <Btn size="sm" variant="ghost" onClick={() => advance(r, next[0])}>{next[1]}</Btn>
+                    : <span className="text-slate-500">已结束</span>}
+                  {!r.terminal && can('operating', 'ADD') && (
                     <Btn size="sm" variant="ghost" onClick={() => urge(r)}>催办</Btn>
                   )}
                 </span>
@@ -752,7 +785,7 @@ function Actions() {
         />
       )}
       <div className="mt-3 text-xs text-slate-500">
-        非法状态迁移会被后端拒绝并返回当前可选状态；审批动作需要 <code>operating:APPROVE</code> 权限。
+        只有具备经营审批权限的人员可以审批任务。
       </div>
     </Panel>
   )

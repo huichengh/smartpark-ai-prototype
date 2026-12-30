@@ -8,7 +8,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Activity,
+  Activity, ChevronDown, Clock3, FolderKanban, X,
   AlertTriangle,
   Building2,
   CircleDollarSign,
@@ -24,7 +24,9 @@ import {
 } from 'lucide-react'
 import { dashboardApi, agentApi } from '@/api/modules'
 import { useAuth } from '@/context/AuthContext'
-import { useAsync, pushToast } from '@/hooks/useAsync'
+import { EnterpriseMix, FinanceTrend } from '@/components/OverviewCharts'
+import { findNav } from '@/config/nav'
+import { useAsync } from '@/hooks/useAsync'
 import {
   Btn,
   DemoBadge,
@@ -38,8 +40,9 @@ import {
   StatLine,
   Tag,
   cx,
+  Overlay,
 } from '@/components/ui'
-import { Chart, barOption, lineOption, pieOption, funnelOption, rankBarOption, RISE, FALL } from '@/components/Charts'
+import { Chart, barOption, lineOption, pieOption, funnelOption } from '@/components/Charts'
 
 /** KPI 图标按 key 映射（纯展示，不含业务数据） */
 /**
@@ -98,14 +101,16 @@ const KPI_ICON: Record<string, JSX.Element> = {
 /** data_status 到视觉色调的映射 */
 function statusTone(s?: string) {
   if (!s) return 'muted'
-  if (s.includes('异常') || s.includes('风险')) return 'danger'
+  if (s.includes('重大') || s.includes('异常') || s.includes('风险')) return 'danger'
   if (s.includes('提醒') || s.includes('预警')) return 'warn'
   if (s.includes('正常')) return 'ok'
   return 'muted'
 }
 
 export default function Dashboard() {
-  const { activeParkId, user } = useAuth()
+  const { activeParkId, can } = useAuth()
+  const canAnalyze = can('ai', 'AI') && can('ai', 'VIEW')
+  const [expanded, setExpanded] = useState(false)
   const nav = useNavigate()
   const [detail, setDetail] = useState<string | null>(null)
 
@@ -114,18 +119,44 @@ export default function Dashboard() {
     [activeParkId],
   )
   const alerts = useAsync(() => dashboardApi.alerts(activeParkId), [activeParkId])
-  const insight = useAsync(() => agentApi.dailyInsight(activeParkId), [activeParkId])
+  const insight = useAsync(() => agentApi.dailyInsight(activeParkId), [activeParkId], { enabled: canAnalyze })
+
+  function destination(path?: string) {
+    if (!path) return null
+    // 部分接口仍返回单数形式的模块路径。
+    const aliases: Record<string, string> = {
+      '/project': '/projects', '/contract': '/contracts', '/property': '/operations', '/device': '/operations',
+    }
+    const target = aliases[path] ?? path
+    const item = findNav(target.split('?')[0])
+    return item && (!item.perm || can(...item.perm)) ? target : null
+  }
 
   const kpis = useMemo(() => (data?.kpis ?? []) as any[], [data])
   const charts = (data?.charts ?? {}) as Record<string, any[]>
   const summary = (data?.summary ?? {}) as Record<string, any>
 
-  if (loading && !data) return <Loading text="正在加载驾驶舱数据…" />
+  if (loading && !data) return (
+    <div role="status" className="space-y-5">
+      <PageHeader title="数据驾驶舱" demo desc="正在汇总园区数据…" />
+      <div aria-hidden="true" className="grid animate-pulse grid-cols-2 gap-3 md:grid-cols-4">
+        {[0, 1, 2, 3].map(i => <div key={i} className="h-36 rounded-card bg-white/6" />)}
+      </div>
+      <div className="rounded-card border border-white/6 bg-white/4 py-16"><Loading text="正在加载驾驶舱数据…" /></div>
+    </div>
+  )
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!data) return <EmptyState text="暂无驾驶舱数据" />
 
-  const scope = data.scope ?? {}
-  const notes = (data.data_status_notes ?? []) as any[]
+  const featured = [
+    { key: 'occupancy_rate', icon: Layers, color: '#64ABFF' },
+    { key: 'enterprise_count', icon: Building2, color: '#3BD8C3' },
+    { key: 'collection_rate', icon: CircleDollarSign, color: '#B19AFF' },
+    { key: 'project_active', icon: FolderKanban, color: '#FFBC73' },
+  ]
+  const remaining = kpis.filter(k => !featured.some(item => item.key === k.key))
+  const showAll = expanded || remaining.length === kpis.length
+  const notes = (data.data_status_notes ?? []) as string[]
 
   return (
     <div className="space-y-5">
@@ -133,19 +164,29 @@ export default function Dashboard() {
         title="数据驾驶舱"
         demo
         desc={
-          <>
-            当前视图：
-            <span className="text-slate-300">
-              {scope.park_name ?? '全部园区'}
-            </span>
-            {scope.data_scope ? ` · 数据范围 ${scope.data_scope}` : ''}
-            {data.updated_at ? ` · 数据时间 ${String(data.updated_at).replace('T', ' ')}` : ''}
-          </>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {summary.park_count != null && <span>汇总 {summary.park_count} 个园区</span>}
+            {data.updated_at && <><Clock3 size={13} /> 更新于 {String(data.updated_at).replace('T', ' ')}</>}
+          </span>
         }
         extra={
-          <Btn onClick={reload} loading={loading}>
-            <RefreshCw size={13} /> 刷新数据
-          </Btn>
+          <>
+            {remaining.length > 0 && remaining.length < kpis.length && (
+              <button
+                aria-expanded={expanded}
+                aria-controls="additional-indicators"
+                onClick={() => setExpanded(!expanded)}
+                className="flex items-center gap-2 rounded-lg border border-white/12 bg-white/6 px-3 py-2 text-[13px] hover:border-brand-400/45"
+              >
+                {expanded ? '收起指标' : `全部指标 (${kpis.length})`}
+                <ChevronDown size={14} className={cx('transition-transform', expanded && 'rotate-180')} />
+              </button>
+            )}
+            <Btn onClick={() => { reload(); alerts.reload(); if (canAnalyze) insight.reload() }}
+              variant="primary" loading={loading}>
+              {!loading && <RefreshCw size={14} />} 刷新数据
+            </Btn>
+          </>
         }
       />
 
@@ -154,21 +195,50 @@ export default function Dashboard() {
         <div className="flex items-start gap-2.5 rounded-card border border-state-warn/28 bg-state-warn/[0.07] px-4 py-3">
           <Info size={15} className="mt-0.5 shrink-0 text-state-warn" />
           <div className="min-w-0 text-[12px] leading-relaxed text-slate-300">
-            <span className="font-medium text-state-warn">数据完整性提示：</span>
-            {notes.map((n, i) => (
-              <span key={i}>
-                {i > 0 && '；'}
-                {n.label ?? n.key}
-                {n.note ? ` —— ${n.note}` : ''}
-              </span>
-            ))}
+            <span className="mr-2 font-medium text-state-warn">数据完整性提示</span>
+            {notes.join(' ')}
           </div>
         </div>
       )}
 
-      {/* KPI 网格 */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
-        {kpis.map((k) => {
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:gap-4">
+        {featured.map(({ key, icon: Icon, color }) => {
+          const k = kpis.find(item => item.key === key)
+          if (!k) return null
+          const enterprise = key === 'enterprise_count'
+          const project = key === 'project_active'
+          const caption = enterprise ? `在园企业 ${summary.enterprise_settled ?? '—'} 家`
+            : project ? `项目总数 ${summary.project_total ?? '—'} 个`
+              : k.target != null ? `目标 ${k.target}%` : KPI_PLAIN[key]
+          // 数量卡标识在园企业或在建项目的占比。百分比卡直接展示实际值。
+          const ratio = enterprise ? (k.value ? summary.enterprise_settled / k.value * 100 : 0)
+            : project ? (summary.project_total ? k.value / summary.project_total * 100 : 0) : k.value
+          return (
+            <button key={key} onClick={() => setDetail(key)} title={k.basis}
+              className="relative min-w-0 overflow-hidden rounded-card border border-white/8 bg-panel-grad p-3.5 text-left shadow-glass transition hover:-translate-y-0.5 hover:border-brand-400/45 sm:p-5">
+              <span className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(circle at 95% 5%, ${color}18, transparent 60%)` }} />
+              <span className="relative flex items-center justify-between gap-1">
+                <span className="text-[13px] font-medium text-slate-300 sm:text-sm">{k.label}</span>
+                <span className="grid h-7 w-7 place-items-center rounded-lg sm:h-9 sm:w-9 sm:rounded-xl"
+                  style={{ color, backgroundColor: color + '1A' }}><Icon size={18} /></span>
+              </span>
+              <span className="mt-1 flex items-baseline gap-1.5">
+                <strong className="font-num text-[26px] font-semibold leading-tight tracking-tight text-white sm:text-[32px]">{k.value ?? '—'}</strong>
+                <span className="text-[13px] text-slate-400">{k.unit}</span>
+              </span>
+              <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-400">
+                {caption}
+                {Number.isFinite(ratio) && <span className="h-1 min-w-10 flex-1 overflow-hidden rounded-full bg-white/8" aria-hidden="true">
+                  <span className="block h-full rounded-full" style={{ width: Math.min(100, Math.max(0, ratio)) + '%', backgroundColor: color }} />
+                </span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div id="additional-indicators" className={cx(showAll ? 'grid' : 'hidden', 'grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5')}>
+        {showAll && remaining.map((k) => {
           const tone =
             k.key === 'safety_score'
               ? 'ok'
@@ -179,8 +249,7 @@ export default function Dashboard() {
             <button
               key={k.key}
               onClick={() => setDetail(k.key)}
-              className="text-left"
-              title="点击查看计算口径"
+              className="min-w-0 rounded-card text-left transition hover:ring-1 hover:ring-brand-400/50"
             >
               <KpiCard
                 label={k.label}
@@ -210,22 +279,16 @@ export default function Dashboard() {
 
       {/* 指标口径抽屉 */}
       {detail && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-20 backdrop-blur-sm"
-          onClick={() => setDetail(null)}
-        >
-          <div
-            className="w-full max-w-lg animate-fade-up rounded-panel border border-white/12 bg-nav-panel/97 p-5 shadow-glass backdrop-blur-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <Overlay label="指标详情" onClose={() => setDetail(null)}>
             {(() => {
               const k = kpis.find((x) => x.key === detail)
               if (!k) return null
+              const path = destination(k.link)
               return (
                 <>
                   <div className="flex items-start justify-between">
                     <div>
-                      <h3 className="text-base font-semibold text-slate-50">{k.label}</h3>
+                      <h3 id="indicator-title" className="text-base font-semibold text-slate-50">{k.label}</h3>
                       <div className="mt-1.5 flex items-baseline gap-1.5">
                         <span className="font-num text-kpi-sm font-semibold text-brand-400">
                           {k.value ?? '—'}
@@ -233,7 +296,10 @@ export default function Dashboard() {
                         <span className="text-xs text-slate-400">{k.unit}</span>
                       </div>
                     </div>
-                    <Tag tone={statusTone(k.data_status)}>{k.data_status ?? '正常'}</Tag>
+                    <div className="flex items-center gap-2">
+                      <Tag tone={statusTone(k.data_status)}>{k.data_status ?? '正常'}</Tag>
+                      <button aria-label="关闭指标详情" className="rounded p-1 text-slate-400 hover:bg-white/8" onClick={() => setDetail(null)}><X size={16} /></button>
+                    </div>
                   </div>
 
                   <div className="mt-4 space-y-3 text-[13px]">
@@ -249,8 +315,8 @@ export default function Dashboard() {
                         { label: '同比', value: k.yoy != null ? `${k.yoy}%` : '—' },
                       ]}
                     />
-                    {k.link && (
-                      <Btn size="sm" onClick={() => { setDetail(null); nav(k.link) }}>
+                    {path && (
+                      <Btn size="sm" onClick={() => { setDetail(null); nav(path) }}>
                         前往相关模块查看明细
                       </Btn>
                     )}
@@ -258,257 +324,23 @@ export default function Dashboard() {
                 </>
               )
             })()}
-          </div>
-        </div>
+        </Overlay>
       )}
 
-      {/* 图表区 */}
-      <div className="grid gap-4 xl:grid-cols-3">
-        {/* 招商漏斗 */}
-        <Panel
-          title="招商转化漏斗"
-          subtitle="各阶段线索到达数量"
-          icon={<Handshake size={15} />}
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/leasing')}>查看明细</Btn>}
-        >
-          <Chart
-            height={272}
-            empty={!charts.funnel?.length}
-            option={funnelOption({
-              data: (charts.funnel ?? []).map((f: any) => ({
-                name: f.stage_name ?? f.stage,
-                value: f.reached ?? f.count,
-              })),
-            })}
-          />
-        </Panel>
-
-        {/* 线索与签约趋势 */}
-        <Panel
-          title="线索获取与签约趋势"
-          subtitle="按月统计线索量、签约量与转化率"
-          icon={<TrendingUp size={15} />}
-        >
-          <Chart
-            height={272}
-            empty={!charts.lead_trend?.length}
-            option={lineOption({
-              x: (charts.lead_trend ?? []).map((d: any) => d.month),
-              series: [
-                { name: '新增线索', data: (charts.lead_trend ?? []).map((d: any) => d.leads), color: '#2F80ED' },
-                { name: '签约', data: (charts.lead_trend ?? []).map((d: any) => d.signs), color: '#22C55E' },
-              ],
-              area: true,
-            })}
-          />
-        </Panel>
-
-        {/* 企业经营状态 */}
-        <Panel
-          title="企业构成"
-          subtitle="按经营状态分布"
-          icon={<Users size={15} />}
-        >
-          <Chart
-            height={272}
-            empty={!charts.status_dist?.length}
-            option={pieOption({
-              data: (charts.status_dist ?? []).map((d: any) => ({ name: d.name, value: d.value })),
-              centerLabel: {
-                // 中心必须等于环内各分段之和。原来取的是 enterprise_settled（在园企业 249），
-                // 而环里画的是全部四种状态（344），中心数和图对不上，看着像算错了。
-                title: '企业总数',
-                value: (charts.status_dist ?? []).reduce((s: number, x: any) => s + (x.value ?? 0), 0)
-                  || summary.enterprise_settled || 0,
-              },
-            })}
-          />
-        </Panel>
-
-        {/* 楼栋出租率对比 */}
-        <Panel
-          title="楼栋出租率对比"
-          subtitle="已租面积 / 可租面积"
-          icon={<Building2 size={15} />}
-          className="xl:col-span-2"
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/twin')}>数字孪生视图</Btn>}
-        >
-          <Chart
-            height={260}
-            empty={!charts.space_by_building?.length}
-            option={barOption({
-              x: (charts.space_by_building ?? []).map((b: any) => b.building_name),
-              series: [
-                {
-                  name: '出租率(%)',
-                  data: (charts.space_by_building ?? []).map((b: any) => b.occupancy_rate),
-                  color: '#2F80ED',
-                },
-              ],
-              showLegend: false,
-            })}
-          />
-        </Panel>
-
-        {/* 欠费账龄 */}
-        <Panel
-          title="欠费账龄结构"
-          subtitle="逾期账龄分档金额"
-          icon={<CircleDollarSign size={15} />}
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/finance')}>财务明细</Btn>}
-        >
-          <Chart
-            height={260}
-            empty={
-              !charts.arrears_age?.length ||
-              (charts.arrears_age ?? []).every((a: any) => !a.value)
-            }
-            option={barOption({
-              x: (charts.arrears_age ?? []).map((a: any) => a.name),
-              series: [
-                {
-                  name: '金额',
-                  data: (charts.arrears_age ?? []).map((a: any) => a.value),
-                  color: '#F97316',
-                },
-              ],
-              showLegend: false,
-            })}
-          />
-        </Panel>
-
-        {/* 财务趋势 */}
-        <Panel
-          title="应收与实收趋势"
-          subtitle="按月统计应收、实收与欠费"
-          icon={<CircleDollarSign size={15} />}
-          className="xl:col-span-2"
-        >
-          <Chart
-            height={252}
-            empty={!charts.finance_trend?.length}
-            option={lineOption({
-              x: (charts.finance_trend ?? []).map((d: any) => d.month),
-              series: [
-                { name: '应收', data: (charts.finance_trend ?? []).map((d: any) => d.receivable), color: '#2F80ED' },
-                { name: '实收', data: (charts.finance_trend ?? []).map((d: any) => d.received), color: '#22C55E' },
-                { name: '欠费', data: (charts.finance_trend ?? []).map((d: any) => d.arrears), color: '#EF4444' },
-              ],
-            })}
-          />
-        </Panel>
-
-        {/* 项目风险分布 */}
-        <Panel
-          title="项目风险分布"
-          subtitle="在建项目风险等级"
-          icon={<AlertTriangle size={15} />}
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/projects')}>项目中心</Btn>}
-        >
-          <div className="space-y-3">
-            <Chart
-              height={180}
-              empty={!charts.project_risk_dist?.length}
-              option={pieOption({
-                data: (charts.project_risk_dist ?? []).map((d: any) => ({
-                  name: d.name,
-                  value: d.value,
-                  color:
-                    d.key === 'HIGH' || d.key === 'CRITICAL'
-                      ? '#EF4444'
-                      : d.key === 'MEDIUM'
-                        ? '#FACC15'
-                        : '#22C55E',
-                })),
-                donut: false,
-              })}
-            />
-            <StatLine
-              items={[
-                { label: '项目总数', value: summary.project_total ?? '—' },
-                { label: '瀑布', value: summary.waterfall_count ?? 0 },
-                { label: '敏捷', value: summary.agile_count ?? 0 },
-                { label: '混合', value: summary.hybrid_count ?? 0 },
-              ]}
-            />
-          </div>
-        </Panel>
-
-        {/* 能耗趋势 */}
-        <Panel
-          title="能耗与碳排趋势"
-          subtitle="按月统计各类能源消耗与碳排"
-          icon={<Activity size={15} />}
-          className="xl:col-span-2"
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/energy')}>能源管理</Btn>}
-        >
-          <Chart
-            height={248}
-            empty={!charts.energy_trend?.length}
-            option={lineOption({
-              x: (charts.energy_trend ?? []).map((d: any) => d.month),
-              series: [
-                { name: '电力', data: (charts.energy_trend ?? []).map((d: any) => d.ELECTRICITY), color: '#2F80ED' },
-                { name: '用水', data: (charts.energy_trend ?? []).map((d: any) => d.WATER), color: '#00D4FF' },
-                { name: '燃气', data: (charts.energy_trend ?? []).map((d: any) => d.GAS), color: '#F97316' },
-                { name: '光伏', data: (charts.energy_trend ?? []).map((d: any) => d.PV), color: '#22C55E' },
-              ],
-            })}
-          />
-        </Panel>
-
-        {/* 安全状态 */}
-        <Panel
-          title="安全事件闭环"
-          subtitle="按处理状态统计"
-          icon={<ShieldCheck size={15} />}
-          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/safety')}>安全管理</Btn>}
-        >
-          <div className="space-y-4">
-            <Chart
-              height={168}
-              empty={
-                !charts.safety_status_dist?.length ||
-                (charts.safety_status_dist ?? []).every((d: any) => !d.value)
-              }
-              option={pieOption({
-                data: (charts.safety_status_dist ?? [])
-                  .filter((d: any) => d.value > 0)
-                  .map((d: any) => ({ name: d.name, value: d.value })),
-                // 中心放"已闭环率"而不是安全指数：这张卡的标题是"按处理状态统计"，
-                // 放一个不相干的指标会让人以为闭环率 = 安全指数
-                centerLabel: {
-                  title: '已闭环率',
-                  value: (() => {
-                    const rows = (charts.safety_status_dist ?? []).filter((d: any) => d.value > 0)
-                    const total = rows.reduce((a: number, b: any) => a + b.value, 0)
-                    const closed = rows.find((d: any) => d.key === 'CLOSED')?.value ?? 0
-                    return total ? `${Math.round((closed / total) * 100)}%` : '—'
-                  })(),
-                },
-              })}
-            />
-            <StatLine
-              items={[
-                { label: '安全指数', value: summary.safety_score ?? '—' },
-                { label: '状态', value: summary.safety_status ?? '—' },
-                { label: '能耗异常', value: summary.energy_anomaly_count ?? 0 },
-                { label: '待保养设备', value: summary.device_maintain_due ?? 0 },
-              ]}
-            />
-          </div>
-        </Panel>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(410px,1fr)]">
+        <FinanceTrend rows={charts.finance_trend ?? []} />
+        <EnterpriseMix rows={charts.status_dist ?? []} />
       </div>
 
       {/* 告警 + AI 洞察 */}
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className={cx('grid gap-4', canAnalyze && 'xl:grid-cols-2')}>
         <Panel
-          title="实时告警"
-          subtitle="需关注的异常与待办事项"
+          title="运营告警"
+          subtitle="按严重程度排序，同类告警合并展示"
           icon={<AlertTriangle size={15} />}
           extra={
             alerts.data ? (
-              <Tag tone="warn">{`${(alerts.data.items ?? alerts.data.alerts ?? []).length} 条`}</Tag>
+              <Tag tone="warn">{`${(alerts.data.items ?? alerts.data.alerts ?? []).length} 组`}</Tag>
             ) : null
           }
         >
@@ -523,14 +355,16 @@ export default function Dashboard() {
                 return <EmptyState text="当前无告警" hint="系统运行正常" />
               }
               return (
-                <div className="space-y-2">
-                  {list.slice(0, 6).map((a, i) => {
+                <div className="max-h-[350px] space-y-2 overflow-y-auto pr-1">
+                  {list.map((a, i) => {
                     // 接口返回的是 content / related_module / trigger_value 等字段，
                     // 原来按 description / module 取，全都取不到，于是每行只剩一个标题。
                     const detail = a.content || a.description || ''
                     const module = a.related_module || a.module
+                    const moduleName = findNav(destination('/' + module) ?? '')?.label
+                    const route = destination(a.action_route)
                     const sev = a.severity || (a.level === 'danger' ? 'CRITICAL' : 'INFO')
-                    const tone = sev === 'CRITICAL' ? 'danger' : sev === 'RISK' ? 'warn' : 'info'
+                    const tone = sev === 'CRITICAL' ? 'danger' : sev === 'RISK' || sev === 'WARNING' ? 'warn' : 'info'
                     const sevLabel = sev === 'CRITICAL' ? '紧急' : sev === 'RISK' ? '风险' : sev === 'WARNING' ? '提醒' : '提示'
                     return (
                       <div
@@ -564,7 +398,7 @@ export default function Dashboard() {
                             </div>
 
                             {detail && (
-                              <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
                                 {detail}
                               </p>
                             )}
@@ -589,13 +423,13 @@ export default function Dashboard() {
                             )}
 
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-600">
-                              {module && <Tag tone="muted">{module}</Tag>}
+                              {moduleName && <Tag tone="muted">{moduleName}</Tag>}
                               {a.related_object_name && <span>{a.related_object_name}</span>}
                               {a.occurred_at && <span>{String(a.occurred_at).slice(5, 16).replace('T', ' ')}</span>}
-                              {a.action_route && (
+                              {route && (
                                 <button
                                   type="button"
-                                  onClick={() => nav(a.action_route)}
+                                  onClick={() => nav(route)}
                                   className="ml-auto rounded border border-brand-400/40 px-1.5 py-0.5 text-brand-300 transition hover:bg-brand-500/12"
                                 >
                                   {a.action_label || '去处理'} ›
@@ -613,7 +447,8 @@ export default function Dashboard() {
           )}
         </Panel>
 
-        <Panel
+        {canAnalyze && <Panel
+          className="border-ai/22"
           title={
             <span className="flex items-center gap-2">
               AI 每日洞察
@@ -627,14 +462,14 @@ export default function Dashboard() {
               ? `基于当前园区数据自动生成 · ${insight.data.model_mode === 'llm' ? '大模型生成' : '规则生成'}`
               : '基于当前园区数据自动生成'
           }
-          icon={<Sparkles size={15} />}
+          icon={<Sparkles size={16} className="text-ai-light" />}
         >
           {insight.loading ? (
             <Loading inline />
           ) : insight.error ? (
             <ErrorState error={insight.error} onRetry={insight.reload} />
           ) : (
-            <div className="space-y-3">
+            <div className="max-h-[350px] space-y-3 overflow-y-auto pr-1">
               {/* 结论 */}
               <div className="rounded-lg border border-ai/25 bg-ai/[0.07] px-3.5 py-3">
                 <p className="text-[11px] font-medium text-ai-light">结论</p>
@@ -714,6 +549,218 @@ export default function Dashboard() {
               </Btn>
             </div>
           )}
+        </Panel>}
+      </div>
+
+      {/* 图表区 */}
+      <div className="grid gap-4 xl:grid-cols-3">
+        {/* 招商漏斗 */}
+        <Panel
+          title="招商转化漏斗"
+          subtitle="各阶段线索到达数量"
+          icon={<Handshake size={15} />}
+          extra={destination('/leasing') && <Btn size="sm" variant="ghost" onClick={() => nav('/leasing')}>查看明细</Btn>}
+        >
+          <Chart
+            height={272}
+            empty={!charts.funnel?.length}
+            option={funnelOption({
+              data: (charts.funnel ?? []).map((f: any) => ({
+                name: f.stage_name ?? f.stage,
+                value: f.reached ?? f.count,
+              })),
+            })}
+          />
+        </Panel>
+
+        {/* 线索与签约趋势 */}
+        <Panel
+          title="线索获取与签约趋势"
+          className="xl:col-span-2"
+          subtitle="按月统计新增线索量与签约量"
+          icon={<TrendingUp size={15} />}
+        >
+          <Chart
+            height={272}
+            empty={!charts.lead_trend?.length}
+            option={lineOption({
+              x: (charts.lead_trend ?? []).map((d: any) => d.month),
+              series: [
+                { name: '新增线索', data: (charts.lead_trend ?? []).map((d: any) => d.leads), color: '#2F80ED' },
+                { name: '签约', data: (charts.lead_trend ?? []).map((d: any) => d.signs), color: '#22C55E' },
+              ],
+              area: true,
+            })}
+          />
+        </Panel>
+
+        {/* 楼栋出租率对比 */}
+        <Panel
+          title="楼栋出租率对比"
+          subtitle="已租面积 / 可租面积"
+          icon={<Building2 size={15} />}
+          className="xl:col-span-2"
+          extra={<Btn size="sm" variant="ghost" onClick={() => nav('/twin')}>数字孪生视图</Btn>}
+        >
+          <Chart
+            height={260}
+            empty={!charts.space_by_building?.length}
+            option={barOption({
+              x: (charts.space_by_building ?? []).map((b: any) => b.building_name),
+              series: [
+                {
+                  name: '出租率(%)',
+                  data: (charts.space_by_building ?? []).map((b: any) => b.occupancy_rate),
+                  color: '#2F80ED',
+                },
+              ],
+              showLegend: false,
+            })}
+          />
+        </Panel>
+
+        {/* 欠费账龄 */}
+        <Panel
+          title="欠费账龄结构"
+          subtitle="逾期账龄分档金额"
+          icon={<CircleDollarSign size={15} />}
+          extra={destination('/finance') && <Btn size="sm" variant="ghost" onClick={() => nav('/finance')}>财务明细</Btn>}
+        >
+          <Chart
+            height={260}
+            empty={
+              !charts.arrears_age?.length ||
+              (charts.arrears_age ?? []).every((a: any) => !a.value)
+            }
+            option={barOption({
+              x: (charts.arrears_age ?? []).map((a: any) => a.name),
+              series: [
+                {
+                  name: '金额',
+                  data: (charts.arrears_age ?? []).map((a: any) => a.value),
+                  color: '#F97316',
+                },
+              ],
+              showLegend: false,
+            })}
+          />
+        </Panel>
+
+        {/* 能耗趋势 */}
+        <Panel
+          title="能源用量趋势"
+          subtitle="按月统计各类能源用量"
+          icon={<Activity size={15} />}
+          className="xl:col-span-2"
+          extra={destination('/energy') && <Btn size="sm" variant="ghost" onClick={() => nav('/energy')}>能源管理</Btn>}
+        >
+          <Chart
+            height={248}
+            empty={!charts.energy_trend?.length}
+            option={lineOption({
+              x: (charts.energy_trend ?? []).map((d: any) => d.month),
+              series: [
+                { name: '电力', data: (charts.energy_trend ?? []).map((d: any) => d.ELECTRICITY), color: '#2F80ED' },
+                { name: '用水', data: (charts.energy_trend ?? []).map((d: any) => d.WATER), color: '#00D4FF' },
+                { name: '燃气', data: (charts.energy_trend ?? []).map((d: any) => d.GAS), color: '#F97316' },
+                { name: '光伏', data: (charts.energy_trend ?? []).map((d: any) => d.PV), color: '#22C55E' },
+              ],
+            })}
+          />
+        </Panel>
+
+        {/* 项目风险分布 */}
+        <Panel
+          title="项目风险分布"
+          subtitle="在建项目风险等级"
+          icon={<AlertTriangle size={15} />}
+          extra={destination('/projects') && <Btn size="sm" variant="ghost" onClick={() => nav('/projects')}>项目中心</Btn>}
+        >
+          <div className="space-y-3">
+            <Chart
+              height={180}
+              empty={!charts.project_risk_dist?.length}
+              option={pieOption({
+                data: (charts.project_risk_dist ?? []).map((d: any) => ({
+                  name: d.name,
+                  value: d.value,
+                  color:
+                    d.key === 'HIGH' || d.key === 'CRITICAL'
+                      ? '#EF4444'
+                      : d.key === 'MEDIUM'
+                        ? '#FACC15'
+                        : '#22C55E',
+                })),
+                donut: false,
+              })}
+            />
+            <StatLine
+              items={[
+                { label: '项目总数', value: summary.project_total ?? '—' },
+                { label: '瀑布', value: summary.waterfall_count ?? 0 },
+                { label: '敏捷', value: summary.agile_count ?? 0 },
+                { label: '混合', value: summary.hybrid_count ?? 0 },
+              ]}
+            />
+          </div>
+        </Panel>
+
+        {/* 工单趋势 */}
+        <Panel className="xl:col-span-2" title="工单趋势" subtitle="按月统计提交量、关闭量与超时量">
+          <Chart
+            height={235}
+            empty={!charts.work_order_trend?.length}
+            option={barOption({
+              x: (charts.work_order_trend ?? []).map((d: any) => d.month),
+              series: [
+                { name: '提交', data: (charts.work_order_trend ?? []).map((d: any) => d.total), color: '#2F80ED' },
+                { name: '关闭', data: (charts.work_order_trend ?? []).map((d: any) => d.closed), color: '#22C55E' },
+                { name: '超时', data: (charts.work_order_trend ?? []).map((d: any) => d.timeout), color: '#EF4444' },
+              ],
+            })}
+          />
+        </Panel>
+
+        {/* 安全状态 */}
+        <Panel
+          title="安全事件闭环"
+          subtitle="按处理状态统计"
+          icon={<ShieldCheck size={15} />}
+          extra={destination('/safety') && <Btn size="sm" variant="ghost" onClick={() => nav('/safety')}>安全管理</Btn>}
+        >
+          <div className="space-y-4">
+            <Chart
+              height={168}
+              empty={
+                !charts.safety_status_dist?.length ||
+                (charts.safety_status_dist ?? []).every((d: any) => !d.value)
+              }
+              option={pieOption({
+                data: (charts.safety_status_dist ?? [])
+                  .filter((d: any) => d.value > 0)
+                  .map((d: any) => ({ name: d.name, value: d.value })),
+                // 中心放"已闭环率"而不是安全指数：这张卡的标题是"按处理状态统计"，
+                // 放一个不相干的指标会让人以为闭环率 = 安全指数
+                centerLabel: {
+                  title: '已闭环率',
+                  value: (() => {
+                    const rows = (charts.safety_status_dist ?? []).filter((d: any) => d.value > 0)
+                    const total = rows.reduce((a: number, b: any) => a + b.value, 0)
+                    const closed = rows.find((d: any) => d.key === 'CLOSED')?.value ?? 0
+                    return total ? `${Math.round((closed / total) * 100)}%` : '—'
+                  })(),
+                },
+              })}
+            />
+            <StatLine
+              items={[
+                { label: '安全指数', value: summary.safety_score ?? '—' },
+                { label: '状态', value: summary.safety_status ?? '—' },
+                { label: '能耗异常', value: summary.energy_anomaly_count ?? 0 },
+                { label: '待保养设备', value: summary.device_maintain_due ?? 0 },
+              ]}
+            />
+          </div>
         </Panel>
       </div>
 
@@ -833,23 +880,6 @@ export default function Dashboard() {
           </div>
         </Panel>
       </div>
-
-      {/* 工单趋势 */}
-      {charts.work_order_trend?.length > 0 && (
-        <Panel title="工单趋势" subtitle="按月统计提交量、关闭量与超时量">
-          <Chart
-            height={220}
-            option={barOption({
-              x: charts.work_order_trend.map((d: any) => d.month),
-              series: [
-                { name: '提交', data: charts.work_order_trend.map((d: any) => d.total), color: '#2F80ED' },
-                { name: '关闭', data: charts.work_order_trend.map((d: any) => d.closed), color: '#22C55E' },
-                { name: '超时', data: charts.work_order_trend.map((d: any) => d.timeout), color: '#EF4444' },
-              ],
-            })}
-          />
-        </Panel>
-      )}
 
       <p className="pb-2 text-center text-[11px] text-slate-600">
         <DemoBadge className="mr-1.5" />

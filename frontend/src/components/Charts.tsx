@@ -9,10 +9,10 @@ import type { EChartsOption } from 'echarts'
 import { EmptyState, Loading } from './ui'
 
 export const CHART_COLORS = [
-  '#2F80ED',
-  '#00D4FF',
-  '#7B61FF',
-  '#22C55E',
+  '#5098FF',
+  '#35D4C1',
+  '#9C8BFF',
+  '#FABA69',
   '#FACC15',
   '#F97316',
   '#EF4444',
@@ -30,25 +30,27 @@ const BASE: Partial<EChartsOption> = {
   textStyle: { color: '#94A3B8', fontFamily: 'Inter, PingFang SC, Microsoft YaHei' },
   grid: { left: 8, right: 12, top: 28, bottom: 4, containLabel: true },
   tooltip: {
-    backgroundColor: 'rgba(13,27,42,0.94)',
+    confine: true,
+    backgroundColor: 'rgba(12,24,44,0.97)',
     borderColor: 'rgba(255,255,255,0.12)',
     borderWidth: 1,
     textStyle: { color: '#E2E8F0', fontSize: 12 },
     extraCssText: 'backdrop-filter: blur(8px); border-radius: 10px;',
   },
   legend: {
-    textStyle: { color: '#94A3B8', fontSize: 11 },
+    textStyle: { color: '#B0C0DA', fontSize: 12 },
+    itemGap: 16,
     itemWidth: 10,
     itemHeight: 8,
-    icon: 'roundRect',
+    icon: 'circle',
   },
 }
 
-const AXIS = {
+export const AXIS = {
   axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
   axisTick: { show: false },
-  axisLabel: { color: '#64748B', fontSize: 11 },
-  splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)', type: 'dashed' as const } },
+  axisLabel: { color: '#91A5C4', fontSize: 11, hideOverlap: true },
+  splitLine: { lineStyle: { color: 'rgba(150,184,225,0.14)', type: 'dashed' as const } },
 }
 
 export function Chart({
@@ -75,7 +77,10 @@ export function Chart({
       option={{
         ...BASE,
         ...option,
-        grid: { ...BASE.grid, ...(option.grid as object) },
+        grid: Array.isArray(option.grid) ? option.grid : { ...BASE.grid, ...option.grid },
+        legend: Array.isArray(option.legend) ? option.legend : { ...BASE.legend, ...option.legend },
+        tooltip: Array.isArray(option.tooltip) ? option.tooltip : { ...BASE.tooltip, ...option.tooltip },
+        animationDuration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420,
       }}
       style={{ height, width: '100%' }}
       opts={{ renderer: 'canvas' }}
@@ -106,14 +111,14 @@ export function lineOption({
     legend: { show: showLegend, top: 0, right: 0 },
     grid: { top: showLegend ? 32 : 16 },
     tooltip: { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: 'rgba(47,128,237,0.4)' } } },
-    xAxis: { type: 'category', boundaryGap: false, data: x, ...AXIS },
-    yAxis: { type: 'value', name: yName, nameTextStyle: { color: '#64748B', fontSize: 11 }, ...AXIS },
+    xAxis: { type: 'category', boundaryGap: false, data: x, ...AXIS, splitLine: { show: false } },
+    yAxis: { type: 'value', name: yName, nameTextStyle: { color: '#8B9FBF', fontSize: 11 }, ...AXIS },
     series: series.map((s, i) => ({
       name: s.name,
       type: 'line',
-      smooth,
+      smooth: smooth ? 0.28 : false,
       symbol: 'circle',
-      symbolSize: 6,
+      symbolSize: 5,
       showSymbol: x.length <= 14,
       data: s.data,
       itemStyle: { color: s.color ?? CHART_COLORS[i % CHART_COLORS.length] },
@@ -121,8 +126,14 @@ export function lineOption({
       areaStyle:
         area || s.area
           ? {
-              opacity: 0.16,
-              color: s.color ?? CHART_COLORS[i % CHART_COLORS.length],
+              opacity: 0.32,
+              color: {
+                type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [
+                  { offset: 0, color: s.color ?? CHART_COLORS[i % CHART_COLORS.length] },
+                  { offset: 1, color: 'transparent' },
+                ],
+              },
             }
           : undefined,
     })),
@@ -143,7 +154,7 @@ export function barOption({
   horizontal?: boolean
   showLegend?: boolean
 }): EChartsOption {
-  const cat = { type: 'category' as const, data: x, ...AXIS }
+  const cat = { type: 'category' as const, data: x, ...AXIS, splitLine: { show: false } }
   const val = { type: 'value' as const, ...AXIS }
   return {
     legend: { show: showLegend, top: 0, right: 0 },
@@ -186,10 +197,10 @@ export function pieOption({
     series: [
       {
         type: 'pie',
-        radius: donut ? ['52%', '74%'] : '66%',
-        center: ['36%', '50%'],
+        radius: donut ? ['46%', '64%'] : '60%',
+        center: ['34%', '50%'],
         avoidLabelOverlap: true,
-        itemStyle: { borderColor: '#0A1628', borderWidth: 2 },
+        itemStyle: { borderColor: '#101D33', borderWidth: 2, borderRadius: 4 },
         label: { show: false },
         emphasis: {
           label: { show: false },
@@ -205,34 +216,17 @@ export function pieOption({
         })),
       },
     ],
-    graphic: centerLabel
-      ? ([
-          {
-            type: 'text',
-            left: '36%',
-            top: '44%',
-            style: {
-              text: String(centerLabel.value),
-              // ECharts 的 text 对齐用 align，不是 CSS 的 textAlign
-              align: 'center',
-              fill: '#E2E8F0',
-              fontSize: 22,
-              fontWeight: 600,
-            },
-          },
-          {
-            type: 'text',
-            left: '36%',
-            top: '58%',
-            style: {
-              text: centerLabel.title,
-              align: 'center',
-              fill: '#64748B',
-              fontSize: 11,
-            },
-          },
-        ] as unknown as EChartsOption['graphic'])
-      : undefined,
+    title: centerLabel ? {
+      text: String(centerLabel.value),
+      subtext: centerLabel.title,
+      left: '34%',
+      top: 'center',
+      textAlign: 'center',
+      itemGap: 4,
+      padding: 0,
+      textStyle: { color: '#F1F6FF', fontSize: 22 },
+      subtextStyle: { color: '#A4B3CA', fontSize: 11 },
+    } : undefined,
   }
 }
 

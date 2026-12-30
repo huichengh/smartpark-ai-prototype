@@ -14,6 +14,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, EmptyState, ErrorState, KpiCard, Loading,
   PageHeader, Panel, Segmented, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, pieOption, rankBarOption } from '@/components/Charts'
 import {
@@ -68,7 +69,12 @@ export default function Notification() {
   const rows: AnyRow[] = list.data?.items ?? []
   const s: AnyRow = stats.data ?? {}
 
-  const refresh = () => { list.reload(); stats.reload(); timeline.reload() }
+  const refresh = () => {
+    window.dispatchEvent(new Event('parkos:counts'))
+    list.reload()
+    stats.reload()
+    timeline.reload()
+  }
 
   async function doRead(id: number) {
     try {
@@ -129,7 +135,7 @@ export default function Notification() {
     <div className="space-y-5">
       <PageHeader
         title="消息通知"
-        desc="阈值越限、到期提醒、SLA 超时与 AI 洞察统一汇聚；每条通知均可追溯触发值与阈值。"
+        desc="集中处理到期提醒、超时任务与异常预警。"
         demo
         extra={
           <>
@@ -169,7 +175,7 @@ export default function Notification() {
         ]}
       />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* ------------------------------------------------ 主区 */}
         <div className="space-y-4">
           {tab === 'list' && (
@@ -301,20 +307,7 @@ export default function Notification() {
                   ))}
 
                   {Number(list.data?.pages) > 1 && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-500">
-                        第 {list.data?.page ?? page} / {list.data?.pages} 页 · 共 {list.data?.total ?? 0} 条
-                      </span>
-                      <div className="flex gap-2">
-                        <Btn size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-                        <Btn
-                          size="sm" disabled={page >= Number(list.data?.pages ?? 1)}
-                          onClick={() => setPage((p) => p + 1)}
-                        >
-                          下一页
-                        </Btn>
-                      </div>
-                    </div>
+                    <Pagination page={page} pages={Number(list.data?.pages)} total={list.data?.total} onChange={setPage} />
                   )}
                 </div>
               )}

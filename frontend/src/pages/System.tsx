@@ -123,7 +123,7 @@ export default function System() {
 
   // ---------------------------------------------------------- 用户操作
   async function resetPassword(u: AnyRow) {
-    const pwd = window.prompt(`为 ${u.real_name ?? u.username} 设置新密码`, 'Park@2026')
+    const pwd = window.prompt(`为 ${u.real_name ?? u.username} 设置新密码`)
     if (pwd === null) return
     if (!pwd.trim()) { pushToast('err', '密码不能为空'); return }
     try {
@@ -140,7 +140,7 @@ export default function System() {
     <div className="space-y-5">
       <PageHeader
         title="系统管理"
-        desc="多租户组织架构、园区模板、用户账号与 RBAC 权限矩阵；所有配置变更均写入日志审计。"
+        desc="维护组织、园区、用户与角色权限，配置园区模板。"
         demo
         extra={
           <Btn variant="ghost" onClick={() => { orgs.reload(); templates.reload(); users.reload(); roles.reload() }}>

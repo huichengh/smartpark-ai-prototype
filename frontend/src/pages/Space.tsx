@@ -4,16 +4,16 @@
  * 数据来源全部为后端 /space 模块，前端不做任何指标硬编码。
  * 状态与图例文案消费后端下发（board.status_legend），避免前后端口径不一致。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { spaceApi } from '@/api/modules'
-import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useAsync, pushToast } from '@/hooks/useAsync'
 import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, cx, inputCls,
+  Pagination, Overlay,
 } from '@/components/ui'
 import { Chart, barOption, pieOption } from '@/components/Charts'
 
@@ -50,7 +50,7 @@ type AnyRow = Record<string, any>
 
 export default function Space() {
   const nav = useNavigate()
-  const { activeParkId } = useAuth()
+  const { activeParkId, can } = useAuth()
   const [params, setParams] = useSearchParams()
 
   const buildingId = params.get('building') ? Number(params.get('building')) : null
@@ -80,16 +80,25 @@ export default function Space() {
   const [spaceDetail, setSpaceDetail] = useState<any>(null)
   const [spaceLoading, setSpaceLoading] = useState(false)
 
+  const requestId = useRef(0)
+  const dismiss = () => {
+    requestId.current++
+    setSpaceDetail(null)
+  }
+
   const openSpace = async (spaceId: number) => {
+    const seq = ++requestId.current
     setSpaceLoading(true)
     setSpaceDetail({ id: spaceId })
     try {
-      setSpaceDetail(await spaceApi.space(spaceId))
+      const result = await spaceApi.space(spaceId)
+      if (requestId.current === seq) setSpaceDetail(result)
     } catch (e: any) {
+      if (requestId.current !== seq) return
       pushToast('err', e?.message || '空间详情加载失败')
       setSpaceDetail(null)
     } finally {
-      setSpaceLoading(false)
+      if (requestId.current === seq) setSpaceLoading(false)
     }
   }
 
@@ -166,8 +175,8 @@ export default function Space() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="空间管理"
-        desc="楼栋、空间单元与楼层出租状态，全部由后端实时汇总。"
+        title="空间资产管理"
+        desc="从楼栋定位到楼层和房间，查看出租状态及承租企业。"
         demo
       />
 
@@ -277,9 +286,7 @@ export default function Space() {
         subtitle={`共 ${total} 个单元`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >
@@ -358,19 +365,10 @@ export default function Space() {
         </div>
       )}
       {/* ---------------------------------------------- 空间详情抽屉 */}
-      {spaceDetail && createPortal(
-        <div
-          className="fixed inset-0 flex justify-end bg-black/55 backdrop-blur-sm"
-          style={{ zIndex: 9200 }}
-          onClick={() => setSpaceDetail(null)}
-        >
-          <div
-            className="h-full w-full max-w-md overflow-y-auto border-l border-white/10"
-            style={{ backgroundColor: '#0D1B2A' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+      {spaceDetail && (
+        <Overlay drawer label="空间详情" onClose={dismiss}>
             <div
-              className="sticky top-0 flex items-start justify-between gap-3 border-b border-white/8 px-5 py-4"
+              className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-white/8 px-5 py-4"
               style={{ backgroundColor: '#0D1B2A' }}
             >
               <div>
@@ -385,7 +383,7 @@ export default function Space() {
                   ].filter(Boolean).join(' · ')}
                 </p>
               </div>
-              <Btn size="sm" variant="ghost" onClick={() => setSpaceDetail(null)}>关闭</Btn>
+              <Btn size="sm" variant="ghost" onClick={dismiss}>关闭</Btn>
             </div>
 
             {spaceLoading ? (
@@ -438,10 +436,10 @@ export default function Space() {
                         <Tag tone="ok">{spaceDetail.enterprise.status === 'SETTLED' ? '入驻' : spaceDetail.enterprise.status === 'GROWING' ? '成长' : spaceDetail.enterprise.status}</Tag>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-500">{spaceDetail.enterprise.industry ?? '行业未填写'}</p>
-                      <Btn size="sm" variant="ghost" className="mt-2"
-                           onClick={() => { setSpaceDetail(null); nav(`/enterprise?id=${spaceDetail.enterprise.id}`) }}>
+                      {can('enterprise', 'VIEW') && <Btn size="sm" variant="ghost" className="mt-2"
+                           onClick={() => { dismiss(); nav(`/enterprise?id=${spaceDetail.enterprise.id}`) }}>
                         查看企业档案
-                      </Btn>
+                      </Btn>}
                     </div>
                   ) : (
                     <p className="rounded-lg border border-white/8 px-3 py-2 text-xs text-slate-500">
@@ -497,9 +495,7 @@ export default function Space() {
                 </p>
               </div>
             )}
-          </div>
-        </div>,
-        document.body,
+        </Overlay>
       )}
 
     </div>

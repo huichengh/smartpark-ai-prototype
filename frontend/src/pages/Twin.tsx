@@ -10,8 +10,7 @@
  * 渲染：SVG 等轴测投影。不引入 3D 库，保证构建体积与渲染稳定性。
  * 楼栋颜色一律取自后端 legend，避免前后端配色口径不一致。
  */
-import { useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Boxes,
@@ -37,6 +36,7 @@ import {
   StatLine,
   Tag,
   cx,
+  Overlay,
 } from '@/components/ui'
 import { Chart, pieOption } from '@/components/Charts'
 
@@ -81,14 +81,24 @@ export default function Twin() {
   const [risk, setRisk] = useState<any>(null)
   const [riskLoading, setRiskLoading] = useState(false)
 
+  const requestId = useRef(0)
+  const dismiss = () => {
+    requestId.current++
+    setRisk(null)
+  }
+
   const openRisks = async (buildingId: number) => {
+    const seq = ++requestId.current
+    setRisk({})
     setRiskLoading(true)
     try {
-      setRisk(await spaceApi.buildingRisks(buildingId))
+      const result = await spaceApi.buildingRisks(buildingId)
+      if (requestId.current === seq) setRisk(result)
     } catch (e: any) {
+      if (requestId.current !== seq) return
       setRisk({ error: e?.message || '风险明细加载失败' })
     } finally {
-      setRiskLoading(false)
+      if (requestId.current === seq) setRiskLoading(false)
     }
   }
 
@@ -142,7 +152,7 @@ export default function Twin() {
       <PageHeader
         title="园区数字孪生"
         demo
-        desc={`${parkInfo.park_name ?? '园区'} · 楼栋 2.5D 布局与运营状态可视化，配色由后端 legend 统一下发`}
+        desc={`${parkInfo.park_name ?? '园区'} · 选择楼栋查看出租率、工单和安全风险。`}
         extra={
           <>
             {parkList.length > 1 && (
@@ -626,18 +636,9 @@ export default function Twin() {
 
 
       {/* ---------------------------------------------- 风险明细抽屉 */}
-      {risk && createPortal(
-        <div
-          className="fixed inset-0 flex justify-end bg-black/55 backdrop-blur-sm"
-          style={{ zIndex: 9200 }}
-          onClick={() => setRisk(null)}
-        >
-          <div
-            className="h-full w-full max-w-md overflow-y-auto border-l border-white/10 bg-nav-panel"
-            style={{ backgroundColor: '#0D1B2A' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sticky top-0 flex items-start justify-between gap-3 border-b border-white/8 bg-nav-panel px-5 py-4" style={{ backgroundColor: '#0D1B2A' }}>
+      {risk && (
+        <Overlay drawer label="楼栋风险明细" onClose={dismiss}>
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-white/8 bg-nav-panel px-5 py-4" style={{ backgroundColor: '#0D1B2A' }}>
               <div>
                 <h3 className="text-[15px] font-semibold text-slate-100">
                   {risk.building?.building_name ?? '楼栋'} · 风险明细
@@ -646,7 +647,7 @@ export default function Twin() {
                   {riskLoading ? '加载中…' : `未闭环：安全事件 ${risk.summary?.incidents ?? 0} · 工单 ${risk.summary?.work_orders ?? 0} · 设备故障 ${risk.summary?.device_faults ?? 0}`}
                 </p>
               </div>
-              <Btn size="sm" variant="ghost" onClick={() => setRisk(null)}>关闭</Btn>
+              <Btn size="sm" variant="ghost" onClick={dismiss}>关闭</Btn>
             </div>
 
             {risk.error ? (
@@ -755,14 +756,12 @@ export default function Twin() {
                 </p>
               </div>
             )}
-          </div>
-        </div>,
-        document.body,
+        </Overlay>
       )}
 
       <p className="pb-2 text-center text-[11px] text-slate-600">
         <DemoBadge className="mr-1.5" />
-        楼栋坐标与运营指标由后端实时聚合，颜色口径见顶部图例。
+        楼栋颜色对应的运营状态见顶部图例。
       </p>
     </div>
   )

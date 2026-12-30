@@ -8,12 +8,14 @@
  *  - /enterprise/policy-matches    匹配结果（match_score / match_level / match_reason）
  */
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { enterpriseApi } from '@/api/modules'
 import { useAsync } from '@/hooks/useAsync'
 import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls, cx,
+  Pagination, Overlay,
 } from '@/components/ui'
 import { Chart, barOption, pieOption } from '@/components/Charts'
 
@@ -35,7 +37,15 @@ export default function Enterprise() {
   const [risk, setRisk] = useState('')
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [params, setParams] = useSearchParams()
+  const id = Number(params.get('id'))
+  const selected = Number.isSafeInteger(id) && id > 0 ? id : null
+  const setSelected = (value: number | null) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set('id', String(value))
+    else next.delete('id')
+    setParams(next, { replace: true })
+  }
   const [tab, setTab] = useState<'profile' | 'policy'>('profile')
   const pageSize = 15
 
@@ -103,8 +113,8 @@ export default function Enterprise() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="企业管理"
-        desc="企业台账、经营画像、风险信号与政策匹配，评分与风险均由后端基于账单与合同台账推导。"
+        title="企业服务中心"
+        desc="查看入驻企业的经营情况、租赁风险与适用政策。"
         demo
         extra={<Btn variant="ghost" onClick={() => list.reload()}>刷新</Btn>}
       />
@@ -147,9 +157,7 @@ export default function Enterprise() {
         subtitle={`共 ${total} 家企业，点击行查看详情`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >
@@ -272,6 +280,7 @@ export default function Enterprise() {
 
       {/* ------------------------------------------------------ 企业详情 */}
       {selected != null && (
+        <Overlay label="企业档案" wide onClose={() => setSelected(null)}>
         <Panel
           title={ent?.enterprise_name ?? '企业详情'}
           subtitle={ent ? `${ent.enterprise_code} · ${ent.industry ?? '—'} · ${ent.status_name ?? ent.status}` : ''}
@@ -518,6 +527,7 @@ export default function Enterprise() {
             </div>
           )}
         </Panel>
+        </Overlay>
       )}
     </div>
   )

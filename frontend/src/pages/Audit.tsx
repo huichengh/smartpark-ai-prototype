@@ -14,6 +14,7 @@ import { useAsync } from '@/hooks/useAsync'
 import {
   EmptyState, ErrorState, KpiCard, Loading,
   PageHeader, Panel, Tag, Btn, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, lineOption } from '@/components/Charts'
 import {
@@ -104,7 +105,7 @@ export default function Audit() {
     <div className="space-y-5">
       <PageHeader
         title="日志审计"
-        desc="记录每一次业务写操作：操作人、模块、动作、变更前后值、来源与结果，支持按资源追溯。"
+        desc="按操作人或业务对象追溯变更，核对操作前后的差异。"
         demo
         extra={<Btn variant="ghost" onClick={refresh}><RefreshCw size={13} /> 刷新</Btn>}
       />
@@ -247,20 +248,7 @@ export default function Audit() {
           </div>
 
           {Number(list.data?.pages) > 1 && (
-            <div className="flex items-center justify-between border-t border-white/8 px-5 py-3">
-              <span className="text-xs text-slate-500">
-                第 {list.data?.page ?? page} / {list.data?.pages} 页
-              </span>
-              <div className="flex gap-2">
-                <Btn size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-                <Btn
-                  size="sm" disabled={page >= Number(list.data?.pages ?? 1)}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  下一页
-                </Btn>
-              </div>
-            </div>
+            <div className="border-t border-white/8 px-4 py-3"><Pagination page={page} pages={Number(list.data?.pages)} total={list.data?.total} onChange={setPage} /></div>
           )}
         </Panel>
       )}

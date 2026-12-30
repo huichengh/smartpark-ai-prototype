@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, Tag, inputCls, cx,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, pieOption } from '@/components/Charts'
 
@@ -92,8 +93,8 @@ export default function Meeting() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="会议室管理"
-        desc="会议室预订台账与使用统计，费用与时长均由后端按预订记录统计。"
+        title="会议室与活动"
+        desc="核对会议室预订、使用时长与费用。"
         demo
         extra={<Btn variant="ghost" onClick={() => bookings.reload()}>刷新</Btn>}
       />
@@ -136,9 +137,7 @@ export default function Meeting() {
         subtitle={`共 ${total} 条预订记录`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

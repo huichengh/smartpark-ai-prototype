@@ -15,6 +15,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Segmented, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption } from '@/components/Charts'
 import {AlertTriangle, ArrowLeft, Bot, CheckCircle2, Clock, FileText,
@@ -102,6 +103,7 @@ export default function Approval() {
   const related = detail.data?.related_object
 
   const refreshAll = () => {
+    window.dispatchEvent(new Event('parkos:counts'))
     todo.reload()
     all.reload()
     if (selected != null) detail.reload()
@@ -155,7 +157,7 @@ export default function Approval() {
     <div className="space-y-5">
       <PageHeader
         title="审批中心"
-        desc="多级审批流转：AI 可发起申请但不可代为决策，所有决策动作均记录审批人与意见。"
+        desc="核对待审批事项，查看流程进度、风险提示和历史意见。"
         demo
         extra={
           <Btn variant="ghost" onClick={refreshAll}>
@@ -228,7 +230,7 @@ export default function Approval() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_440px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_440px]">
         {/* ------------------------------------------------ 列表 */}
         <div className="space-y-5">
           <Panel
@@ -311,21 +313,7 @@ export default function Approval() {
           </Panel>
 
           {tab === 'all' && Number(cur.data?.pages ?? cur.data?.total_pages) > 1 && (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-500">
-                第 {cur.data?.page ?? page} / {cur.data?.pages ?? cur.data?.total_pages} 页
-              </span>
-              <div className="flex gap-2">
-                <Btn size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-                <Btn
-                  size="sm"
-                  disabled={page >= Number(cur.data?.pages ?? cur.data?.total_pages ?? 1)}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  下一页
-                </Btn>
-              </div>
-            </div>
+            <Pagination page={page} pages={Number(cur.data?.pages ?? cur.data?.total_pages)} total={cur.data?.total} onChange={setPage} />
           )}
 
           {Object.keys(stats.by_type ?? {}).length > 0 && (

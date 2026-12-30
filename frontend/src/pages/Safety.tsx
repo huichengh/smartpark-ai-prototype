@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, pieOption } from '@/components/Charts'
 
@@ -113,7 +114,7 @@ export default function Safety() {
     <div className="space-y-5">
       <PageHeader
         title="安全管理"
-        desc="安全指数、事件与隐患排查治理，评分由后端按扣分模型计算并公开口径。"
+        desc="追踪安全事件和隐患整改进度，查看安全评分依据。"
         demo
         extra={<Btn variant="ghost" onClick={() => summary.reload()}>刷新</Btn>}
       />
@@ -231,7 +232,7 @@ export default function Safety() {
         title={tab === 'incident' ? '安全事件台账' : '安全隐患台账'}
         subtitle={`共 ${total} 条`}
         extra={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Btn size="sm" variant={tab === 'incident' ? 'primary' : 'ghost'} onClick={() => { setTab('incident'); setPage(1) }}>
               安全事件
             </Btn>
@@ -239,9 +240,7 @@ export default function Safety() {
               安全隐患
             </Btn>
             <span className="mx-1 h-4 w-px bg-white/10" />
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

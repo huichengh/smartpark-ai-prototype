@@ -230,6 +230,7 @@ export const operationApi = {
 
 // ================================================================ 审批中心
 export const approvalApi = {
+  todoCount: () => api.get<{ total: number }>('/approvals/todo-count'),
   list: (params: Record<string, any> = {}) =>
     api.get<PageResult<any>>('/approvals', params),
   todo: (params: Record<string, any> = {}) =>
@@ -457,7 +458,7 @@ export const operatingApi = {
   /** 催办只记录时间线，不改变任务状态 */
   urge: (id: number, note?: string) =>
     api.post<any>(`/operating/actions/${id}/urge`, undefined, note ? { note } : undefined),
-  slaSummary: () => api.get<any>('/operating/sla-summary'),
+  slaSummary: (params: { park_id?: number } = {}) => api.get<any>('/operating/sla-summary', params),
 }
 
 // ================================================================ 项目变更影响（提示词 08）

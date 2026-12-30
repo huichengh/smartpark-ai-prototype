@@ -72,7 +72,7 @@ export default function DataCenter() {
     <div className="space-y-5">
       <PageHeader
         title="数据中心"
-        desc="数据资产盘点、质量评分、指标血缘追溯与导入记录；行数均为数据库实时 COUNT 结果。"
+        desc="检查数据质量，追溯指标来源和数据导入记录。"
         demo
         extra={<Btn variant="ghost" onClick={refreshAll}><RefreshCw size={13} /> 刷新</Btn>}
       />

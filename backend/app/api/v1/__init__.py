@@ -1,6 +1,6 @@
 """API v1 路由聚合。
 
-挂载顺序即前端信息架构顺序（需求书第 12 节 20 个一级菜单）。
+前端菜单按业务场景分组，具体顺序见 frontend/src/config/nav.ts。
 """
 from __future__ import annotations
 

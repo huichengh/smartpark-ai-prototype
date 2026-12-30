@@ -1,5 +1,5 @@
 /**
- * AI 助手中心 —— 主 Agent + 11 个子 Agent 的多智能体协同
+ * AI 助手中心 —— 主 Agent + 12 个子 Agent 的多智能体协同
  *
  * 设计要点（对齐需求文档第 36 / 37 节）：
  *  - 回答统一渲染为八段式：【结论】【关键数据】【原因分析】【建议措施】
@@ -11,6 +11,7 @@
  *  - 八段式字段名与权限模型均由后端下发，前端不硬编码任何指标。
  */
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { agentApi, type AgentChatReply, type AgentExtraItem } from '@/api/modules'
 import { ApiException } from '@/api/client'
 import { pushToast, useAsync } from '@/hooks/useAsync'
@@ -259,6 +260,7 @@ export default function AiAgent() {
   const [tab, setTab] = useState<'qa' | 'insight' | 'rec' | 'agents'>('qa')
   const [agentKey, setAgentKey] = useState<string>('chief')
   const [draft, setDraft] = useState('')
+  const input = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState(false)
   const [turns, setTurns] = useState<
     { role: 'user' | 'ai'; text?: string; reply?: AgentChatReply }[]
@@ -267,6 +269,17 @@ export default function AiAgent() {
   const endRef = useRef<HTMLDivElement | null>(null)
 
   const canAi = can('ai', 'AI')
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // 从顶栏转入的问题仅填入草稿，由用户确认后发送。
+  useEffect(() => {
+    const question = location.state?.question
+    if (!canAi || typeof question !== 'string' || !question.trim()) return
+    setTab('qa')
+    setDraft(question)
+    navigate(location.pathname, { replace: true, state: null })
+  }, [canAi, location, navigate])
 
   const catalog = useAsync(() => agentApi.agents(), [])
   // 当前 AI 运行模式：线上为不暴露密钥使用规则模式，必须让看的人知道回答不是大模型生成的
@@ -279,7 +292,7 @@ export default function AiAgent() {
   })
 
   useEffect(() => {
-    if (tab === 'qa') endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (tab === 'qa' && turns.length) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [turns, tab])
 
   const agents: AnyRow[] = catalog.data?.agents ?? []
@@ -342,7 +355,7 @@ export default function AiAgent() {
     <div className="space-y-5">
       <PageHeader
         title="AI 助手中心"
-        desc="园智AI总管统一路由至 11 个业务子 Agent，全部结论由后端实时取数计算，并附证据链。"
+        desc="查询园区数据、分析风险和生成建议。高影响操作需人工审批。"
         demo
         extra={
           tab === 'qa' && turns.length > 0 ? (
@@ -360,36 +373,17 @@ export default function AiAgent() {
         const tone = live ? 'ok' : s.enabled ? 'warn' : 'info'
         const label = live ? '大模型模式' : s.enabled ? '大模型不可达 · 已回落规则' : '规则模式'
         const text = live
-          ? `问答由大模型（${s.model ?? '未知模型'}）调用后端工具取数后组织语言；所有数字仍由后端计算，并经过数字溯源校验。`
+          ? `大模型（${s.model ?? '未知模型'}）组织回答，业务数字由系统计算并校验来源。`
           : s.enabled
             ? `已配置大模型但当前连接失败，问答自动回落到规则引擎。${s.error ? `原因：${s.error}` : ''}`
-            : '当前回答由规则引擎按意图路由生成，不是大模型生成；数字同样来自后端实时计算。本地接入大模型后此处会自动切换。'
+            : '当前由规则引擎分析问题，按业务数据实时计算。'
         return (
-          <div className="flex flex-wrap items-start gap-3 rounded-card border border-white/8 bg-panel-grad px-4 py-3 shadow-glass backdrop-blur-[14px]">
+          <div className="flex flex-wrap items-center gap-3 text-slate-400">
             <Tag tone={tone}>{label}</Tag>
-            <p className="flex-1 text-xs leading-relaxed text-slate-300">{text}</p>
+            <p className="min-w-[160px] flex-1 text-xs leading-relaxed text-slate-400">{text}</p>
           </div>
         )
       })()}
-
-      {/* 权限模型（由后端下发） */}
-      {Object.keys(permModel).length > 0 && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {Object.entries(permModel).map(([k, v]: [string, any]) => (
-            <div
-              key={k}
-              className="rounded-card border border-white/8 bg-panel-grad p-4 shadow-glass backdrop-blur-[14px]"
-            >
-              <div className="flex items-center justify-between">
-                <Tag tone={LEVEL_META[k]?.tone ?? 'muted'}>{k}</Tag>
-                {v?.need_approval ? <Tag tone="warn">需人工审批</Tag> : <Tag tone="ok">可直接回答</Tag>}
-              </div>
-              <div className="mt-2 text-sm font-medium text-slate-100">{v?.name ?? k}</div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">{v?.desc}</p>
-            </div>
-          ))}
-        </div>
-      )}
 
       <Segmented
         value={tab}
@@ -404,9 +398,13 @@ export default function AiAgent() {
 
       {/* ============================================ 智能问答 */}
       {tab === 'qa' && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[280px_1fr]">
-          <Panel title="选择分析 Agent" subtitle="默认由主 Agent 自动路由，也可指定" padded={false}>
-            <div className="max-h-[620px] space-y-1 overflow-y-auto p-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[254px_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1fr)]">
+          <select aria-label="选择分析助手" className={inputCls + ' lg:hidden'} value={agentKey} onChange={e => setAgentKey(e.target.value)}>
+            <option value="chief">{mainAgent.name ?? '园智AI总管'} · 自动选择助手</option>
+            {agents.map(a => <option key={a.key} value={a.key}>{a.name}</option>)}
+          </select>
+          <Panel title="分析助手" icon={<Bot size={18} />} className="hidden lg:block" padded={false}>
+            <div className="max-h-[clamp(365px,calc(100dvh-422px),600px)] space-y-1 overflow-y-auto p-3">
               <button
                 onClick={() => setAgentKey('chief')}
                 className={`w-full rounded-lg border px-3 py-2.5 text-left transition ${
@@ -455,13 +453,30 @@ export default function AiAgent() {
             </div>
           </Panel>
 
-          <Panel padded={false} className="overflow-hidden">
-            <div className="max-h-[660px] space-y-5 overflow-y-auto p-5">
+          <section className="flex min-w-0 flex-col overflow-hidden rounded-card border border-white/8 bg-panel-grad shadow-glass">
+            <div className="max-h-[clamp(350px,calc(100dvh-460px),630px)] flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
               {turns.length === 0 && (
-                <EmptyState
-                  text="向 AI 提出你的第一个问题"
-                  hint="例如：本月园区经营情况如何 / 哪些企业存在欠费风险 / 分析项目的健康度与风险"
-                />
+                <div className="flex min-h-full flex-col items-center justify-center gap-4 py-3 text-center">
+                  <span className="grid h-12 w-12 place-items-center rounded-2xl border border-ai/32 bg-ai/14 text-ai-light shadow-glow-ai">
+                    <Sparkles size={24} />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-semibold text-white">{agentKey === 'chief' ? mainAgent.name ?? '园智AI总管' : agents.find(a => a.key === agentKey)?.name}</h2>
+                    <p className="mt-1.5 text-[13px] text-slate-400">
+                      {agentKey === 'chief' ? '根据问题自动选择业务助手' : agents.find(a => a.key === agentKey)?.description}
+                    </p>
+                  </div>
+                  {canAi && agentKey === 'chief' && (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {['本月园区经营情况如何？', '哪些企业存在欠费风险？', '分析项目的健康度与风险'].map(question => (
+                        <button key={question} onClick={() => { setDraft(question); input.current?.focus() }}
+                          className="rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs text-slate-300 transition hover:border-brand-400/45 hover:text-white">
+                          {question}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
               {turns.map((t, i) => (
                 <div key={i}>
@@ -489,17 +504,20 @@ export default function AiAgent() {
             <div className="border-t border-white/8 p-4">
               <div className="flex gap-2">
                 <input
-                  className={inputCls}
+                  ref={input}
+                  aria-label="提问内容"
+                  className={inputCls + ' min-w-0 flex-1'}
                   value={draft}
                   placeholder={canAi ? '输入问题，回车发送…' : '当前账号无 ai:AI 权限，仅可浏览'}
                   disabled={!canAi || sending}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') void send(draft)
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(draft)
                   }}
                 />
                 <Btn
                   variant="ai"
+                  className="shrink-0 whitespace-nowrap"
                   loading={sending}
                   disabled={!canAi || !draft.trim()}
                   onClick={() => void send(draft)}
@@ -508,8 +526,8 @@ export default function AiAgent() {
                 </Btn>
               </div>
               {outputFormat.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                  <span>统一输出格式：</span>
+                <div className="mt-3 hidden flex-wrap items-center gap-1.5 text-[11px] text-slate-500 sm:flex">
+                  <span>输出格式</span>
                   {outputFormat.map((f) => (
                     <span key={f} className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5">
                       {f}
@@ -518,7 +536,7 @@ export default function AiAgent() {
                 </div>
               )}
             </div>
-          </Panel>
+          </section>
         </div>
       )}
 
@@ -763,6 +781,28 @@ export default function AiAgent() {
           )}
         </>
       )}
+      {/* 权限模型（由后端下发） */}
+      {Object.keys(permModel).length > 0 && (
+        <details className="rounded-card border border-white/8 bg-nav-base p-4">
+          <summary className="cursor-pointer text-[13px] text-slate-400 hover:text-slate-100">查看 AI 操作权限与审批要求</summary>
+          <div className="mt-3 grid gap-3 md:grid-cols-3">
+          {Object.entries(permModel).map(([k, v]: [string, any]) => (
+            <div
+              key={k}
+              className="rounded-card border border-white/8 bg-panel-grad p-4 shadow-glass backdrop-blur-[14px]"
+            >
+              <div className="flex items-center justify-between">
+                <Tag tone={LEVEL_META[k]?.tone ?? 'muted'}>{k}</Tag>
+                {v?.need_approval ? <Tag tone="warn">需人工审批</Tag> : <Tag tone="ok">可直接回答</Tag>}
+              </div>
+              <div className="mt-2 text-sm font-medium text-slate-100">{v?.name ?? k}</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">{v?.desc}</p>
+            </div>
+          ))}
+          </div>
+        </details>
+      )}
+
     </div>
   )
 }

@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, pieOption, rankBarOption } from '@/components/Charts'
 
@@ -117,7 +118,7 @@ export default function Contracts() {
     <div className="space-y-5">
       <PageHeader
         title="合同管理"
-        desc="合同台账、到期预警与在险租金，均由后端基于合同台账实时计算。"
+        desc="跟进入驻合同、即将到期的租约和受影响的租金。"
         demo
         extra={<Btn variant="ghost" onClick={() => { list.reload(); expiring.reload() }}>刷新</Btn>}
       />
@@ -225,9 +226,7 @@ export default function Contracts() {
         subtitle={`共 ${total} 份合同`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+  <title>园智汇 ParkOS v<!--VERSION--> · 离线界面预览</title>
+  <style>
+    /*CSS*/
+    .demo-nav {display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-bottom:1px solid #263b56;background:#091427;color:#a8c5ed;font-size:13px;white-space:nowrap}
+    .demo-nav select {padding:4px 8px;border-radius:7px;background:#152d50;color:white;min-width:96px}
+    .demo-nav span {overflow:hidden;text-overflow:ellipsis}
+    .demo-nav strong {color:#54d4cf}
+    .workspace,.login-shell {height:calc(100dvh - 44px)!important;min-height:0!important}
+    .login-shell {overflow:auto;align-items:safe center}
+    .demo-note {position:fixed;z-index:99999;bottom:10%;left:50%;transform:translateX(-50%);background:#224879;border:1px solid #4d82c2;border-radius:10px;padding:12px 18px;color:#fff;font-size:14px}
+    @media (max-width:640px){.demo-nav span{display:none}.demo-nav{justify-content:space-between}}
+  </style>
+</head>
+<body><div id="root"></div><script>/*APP*/</script></body>
+</html>

@@ -13,7 +13,8 @@ import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls,
 } from '@/components/ui'
-import { Chart, barOption, pieOption } from '@/components/Charts'
+import { ChartScatter, ChartPie, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { AXIS, Chart, barOption, pieOption } from '@/components/Charts'
 import type { EChartsOption } from 'echarts'
 
 const METHOD_TONE: Record<string, string> = {
@@ -86,32 +87,44 @@ export default function Projects() {
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push(p)
     }
-    const color: Record<string, string> = { HIGH: '#EF4444', MEDIUM: '#FACC15', LOW: '#22C55E' }
+    const color: Record<string, string> = { HIGH: '#FF6B82', MEDIUM: '#FFBE64', LOW: '#2EC9AA' }
     const name: Record<string, string> = { HIGH: '高风险', MEDIUM: '中风险', LOW: '低风险' }
     return {
       legend: { top: 0, right: 0 },
-      grid: { left: 8, right: 18, top: 34, bottom: 24, containLabel: true },
+      grid: { left: 4, right: 20, top: 44, bottom: 34, containLabel: true },
       tooltip: {
         trigger: 'item',
         formatter: (p: any) =>
           `${p.data[3]}<br/>计划进度 ${p.data[0]}%<br/>实际进度 ${p.data[1]}%<br/>预算 ${wan(p.data[2])}`,
       },
       xAxis: {
+        ...AXIS,
         type: 'value',
-        name: '计划进度(%)',
+        min: 0,
+        name: '计划进度 (%)',
+        nameLocation: 'middle', nameGap: 28,
         max: 100,
-        nameTextStyle: { color: '#64748B', fontSize: 11 },
+        nameTextStyle: { color: '#96ABCA', fontSize: 11 },
       },
       yAxis: {
+        ...AXIS,
         type: 'value',
-        name: '实际进度(%)',
+        min: 0,
+        name: '实际进度 (%)',
         max: 100,
-        nameTextStyle: { color: '#64748B', fontSize: 11 },
+        nameTextStyle: { color: '#96ABCA', fontSize: 11 },
       },
-      series: [...groups.entries()].map(([k, arr]) => ({
+      series: [...groups.entries()].map(([k, arr], i) => ({
         name: name[k] ?? k,
         type: 'scatter' as const,
-        symbolSize: (v: any) => Math.max(9, Math.min(34, Math.sqrt(Number(v[2]) || 0) / 62)),
+        markLine: i === 0 ? {
+          silent: true,
+          symbol: 'none',
+          label: { show: false },
+          lineStyle: { type: 'dashed' as const, color: '#8DAED9', opacity: .75 },
+          data: [[{ coord: [0, 0] }, { coord: [100, 100] }]],
+        } : undefined,
+        symbolSize: (v: any) => Math.max(8, Math.min(32, Math.sqrt(Number(v[2]) || 0) / 120)),
         itemStyle: { color: color[k] ?? '#2F80ED', opacity: 0.78 },
         data: arr.map((p) => [p.x, p.y, p.size, `${p.project_name}（${p.project_code}）`]),
       })),
@@ -143,19 +156,17 @@ export default function Projects() {
     <div className="space-y-5">
       <PageHeader
         title="项目管理中心"
-        desc="项目组合视图：进度偏差、成本执行、风险分布与关键路径，全部由后端聚合计算。"
+        desc="对照计划进度、预算与实际成本，识别需要跟进的项目。"
         demo
         extra={
-          <Btn variant="ghost" onClick={portfolio.reload}>刷新数据</Btn>
+          <>
+            <Btn onClick={() => document.getElementById('portfolio-list')?.scrollIntoView({ block: 'start' })}>
+              <SlidersHorizontal size={14} /> 筛选项目
+            </Btn>
+            <Btn loading={portfolio.loading} onClick={portfolio.reload}><RefreshCw size={14} />刷新数据</Btn>
+          </>
         }
       />
-
-      {basis && (
-        <div className="rounded-lg border border-brand-500/22 bg-brand-500/[0.07] px-4 py-2.5 text-xs text-brand-200">
-          <span className="font-medium">指标口径：</span>
-          {basis}
-        </div>
-      )}
 
       {/* ------------------------------------------------------------ KPI */}
       {portfolio.loading ? (
@@ -163,7 +174,7 @@ export default function Projects() {
       ) : portfolio.error ? (
         <Panel><ErrorState error={portfolio.error} onRetry={portfolio.reload} /></Panel>
       ) : (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 [&>:last-child]:col-span-2 sm:grid-cols-4 xl:[&>:last-child]:col-span-1 xl:grid-cols-[repeat(4,minmax(0,1fr))_1.45fr_1.45fr_1.22fr]">
           <KpiCard label="项目总数" value={summary.project_count ?? 0} unit="个" />
           <KpiCard label="进行中" value={summary.in_progress ?? 0} unit="个" tone="brand" />
           <KpiCard
@@ -174,33 +185,36 @@ export default function Projects() {
             label="高风险项目" value={summary.high_risk ?? 0} unit="个"
             tone={Number(summary.high_risk) > 0 ? 'risk' : 'ok'}
           />
-          <KpiCard label="总预算" value={wan(summary.total_budget)} unit="元" hint="跨园区汇总" />
+          <KpiCard label="总预算" value={wan(summary.total_budget)} unit="元" />
           <KpiCard label="已发生成本" value={wan(summary.total_actual)} unit="元" />
           <KpiCard
             label="预算执行率" value={fmt(summary.budget_execution_rate, 1)} unit="%"
-            tone="ai" hint="实际成本 ÷ 批准预算"
+            tone="ai" explain="实际成本 ÷ 批准预算"
           />
         </div>
       )}
 
-      {/* ------------------------------------------------------- 图表区 */}
+      {basis && <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-500">
+        <span className="shrink-0 font-medium text-slate-400">指标口径</span>{basis}
+      </p>}
       {data && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <div className="xl:col-span-2">
             <Panel
+              icon={<ChartScatter size={17} />}
               title="进度偏差矩阵"
-              subtitle="横轴计划进度 / 纵轴实际进度 / 气泡大小代表预算；落在对角线下方即为进度滞后"
+              subtitle="气泡越大，预算越高。虚线下方的项目进度滞后。"
             >
               {(data.scatter ?? []).length === 0 ? (
                 <EmptyState text="暂无可绘制的项目" hint="需要项目同时具备计划进度与实际进度。" />
               ) : (
-                <Chart height={330} option={scatterOption} />
+                <Chart height={282} option={scatterOption} />
               )}
             </Panel>
           </div>
-          <Panel title="管理方式分布" subtitle="瀑布式 / 敏捷 / 混合">
+          <Panel icon={<ChartPie size={17} />} title="管理方式分布" subtitle="按项目数量统计">
             <Chart
-              height={330}
+              height={282}
               option={methodOption}
               empty={(data.by_method ?? []).length === 0}
             />
@@ -216,7 +230,7 @@ export default function Projects() {
 
       {/* ------------------------------------------------------- 项目列表 */}
       <Panel
-        title="项目清单"
+        title={<span id="portfolio-list" className="scroll-mt-6">项目清单</span>}
         subtitle={`当前显示 ${rows.length} / ${all.length} 个项目`}
       >
         <div className="mb-3 flex flex-wrap items-end gap-3">

@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, lineOption, pieOption, rankBarOption } from '@/components/Charts'
 
@@ -116,7 +117,7 @@ export default function Energy() {
     <div className="space-y-5">
       <PageHeader
         title="能源管理"
-        desc="能耗、碳排、峰谷时段与异常用能，均由后端基于能耗记录台账实时聚合。"
+        desc="查看用电、用水与碳排放趋势，定位异常用能楼栋。"
         demo
         extra={<Btn variant="ghost" onClick={() => { summary.reload(); records.reload() }}>刷新</Btn>}
       />
@@ -133,12 +134,12 @@ export default function Energy() {
             <KpiCard label="本月用水" value={fmt(t.water_month, 0)} unit="t" />
             <KpiCard
               label="碳排总量" value={fmt(t.carbon_ton, 2)} unit="吨"
-              hint={basis?.carbon} tone="warn"
+              explain={basis?.carbon} tone="warn"
             />
             <KpiCard label="能源成本" value={`${((Number(t.cost) || 0) / 10000).toFixed(1)} 万`} unit="元" />
             <KpiCard
               label="单位面积能耗" value={fmt(t.unit_area_consumption, 2)} unit="kWh/㎡"
-              hint={basis?.unit_area_consumption}
+              explain={basis?.unit_area_consumption}
             />
             <KpiCard
               label="异常用能" value={t.anomaly_count ?? 0} unit="条"
@@ -148,22 +149,28 @@ export default function Energy() {
                 // 那会被读成"夜间几乎不用电"，而事实是这批数据没有小时级明细。
                 t.has_hourly_detail
                   ? `夜间占比 ${fmt(t.night_consumption_ratio, 1)}%`
-                  : '夜间占比 —（本批数据为月度台账，无小时级明细）'
+                  : '暂无分时用能数据'
               }
             />
           </div>
 
           {basis && (
-            <Panel title="指标口径">
-              <dl className="grid grid-cols-1 gap-x-8 gap-y-1.5 text-xs md:grid-cols-3">
-                {Object.entries(basis).map(([k, v]) => (
-                  <div key={k} className="flex gap-3 border-b border-white/5 py-1.5">
-                    <dt className="w-32 shrink-0 font-num font-medium text-brand-300">{k}</dt>
-                    <dd className="text-slate-400">{String(v)}</dd>
+            <details className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3">
+              <summary className="cursor-pointer text-[13px] text-slate-300">查看能耗指标的计算口径</summary>
+              <dl className="mt-3 grid gap-4 text-xs sm:grid-cols-2">
+                {Object.entries({
+                  碳排总量: '按能源类型汇总碳排放量，采用电网排放因子口径。',
+                  单位面积能耗: basis.unit_area_consumption,
+                  夜间占比: '22:00 至次日 06:00 的电耗占比，仅在有小时记录时计算。',
+                  环比: basis.mom,
+                }).map(([key, value]) => (
+                  <div key={key}>
+                    <dt className="mb-1 font-medium text-brand-300">{key}</dt>
+                    <dd className="leading-relaxed text-slate-400">{String(value ?? '暂无说明')}</dd>
                   </div>
                 ))}
               </dl>
-            </Panel>
+            </details>
           )}
         </>
       )}
@@ -208,9 +215,7 @@ export default function Energy() {
         subtitle={`共 ${total} 条记录；时段与峰谷类型由后端按记录小时推导`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >

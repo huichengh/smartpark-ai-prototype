@@ -3,7 +3,7 @@
  "info": {
   "title": "园智汇 · AI 产业园区智慧运营管理平台",
   "description": "SmartPark AI Operations Platform\n\n面向产业园区集团的多租户智慧运营平台，包含数据驾驶舱、空间资产、企业服务、招商运营、合同财务、项目管理、物业运维、安全管理、审批中心、AI Agent（1 个主 Agent + 12 个子 Agent）、数据中心、报表中心、日志审计与系统管理。\n\n**数据说明**：演示环境，全部数据为演示数据（is_demo=True），由数据库实时聚合计算。",
-  "version": "1.1.0"
+  "version": "1.2.0"
  },
  "paths": {
   "/api/auth/login": {
@@ -5986,25 +5986,53 @@
     "summary": "Sla Summary",
     "description": "SLA 概览：超期数、临近到期数、待催办数。工作台首屏用它，避免前端重复算。",
     "operationId": "sla_summary_api_operating_sla_summary_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "park_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Park Id"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": true,
          "type": "object",
+         "additionalProperties": true,
          "title": "Response Sla Summary Api Operating Sla Summary Get"
         }
        }
       }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
      }
-    },
-    "security": [
-     {
-      "OAuth2PasswordBearer": []
-     }
-    ]
+    }
    }
   },
   "/api/operating/actions": {
@@ -6034,6 +6062,22 @@
         }
        ],
        "title": "Status"
+      }
+     },
+     {
+      "name": "park_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Park Id"
       }
      },
      {
@@ -6411,6 +6455,37 @@
       }
      }
     }
+   }
+  },
+  "/api/approvals/todo-count": {
+   "get": {
+    "tags": [
+     "审批中心"
+    ],
+    "summary": "Todo Count",
+    "description": "导航只取总数，避免轮询时展开每张审批单的完整详情。",
+    "operationId": "todo_count_api_approvals_todo_count_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "integer"
+         },
+         "type": "object",
+         "title": "Response Todo Count Api Approvals Todo Count Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
    }
   },
   "/api/approvals/todo": {

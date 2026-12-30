@@ -37,6 +37,7 @@ def main():
                 suite = ReleaseTests()
                 suite.client = client
                 suite.check_versions()
+                suite.check_park_scope()
                 suite.check_project_change()
                 with SessionLocal() as db:
                     log = db.scalars(select(AuditLog).where(
@@ -48,7 +49,7 @@ def main():
                     suite.assertEqual(log.after_value["status"], "APPROVED")
                     suite.assertEqual(log.after_value["approved_budget"] -
                                       log.before_value["approved_budget"], 4800)
-            print("PASS 首次启动、保留已有数据、版本、项目范围、变更推演、审批与审计")
+            print("PASS 首次启动、保留已有数据、版本、跨园区经营任务和时限、审批角标、项目范围、变更推演、审批与审计")
         finally:
             engine.dispose()
 
@@ -82,6 +83,57 @@ class ReleaseTests(unittest.TestCase):
         r = self.client.post("/api/auth/login", json={"username": username, "password": "Park@2026"})
         self.assertEqual(r.status_code, 200)
         return {"Authorization": "Bearer " + r.json()["access_token"]}
+
+    def check_park_scope(self):
+        from app.core.database import SessionLocal
+        from app.models import OperatingAction
+
+        admin, manager = self.login("admin"), self.login("p1_manager")
+        for user in (admin, manager):
+            total = self.client.get("/api/approvals/todo-count", headers=user)
+            todo = self.client.get("/api/approvals/todo", headers=user)
+            self.assertEqual(total.status_code, 200, total.text)
+            self.assertEqual(total.json()["total"], len(todo.json()["items"]))
+
+        root = "/api/operating/"
+        def fetch(endpoint, park=None, user=admin):
+            params = {} if park is None else {"park_id": park}
+            r = self.client.get(root + endpoint, params=params, headers=user)
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()
+
+        before = {p: fetch("sla-summary", p) for p in (1, 2, None)}
+        created = {}
+        for p in (1, 2):
+            r = self.client.post(root + "actions", headers=admin, json={
+                "park_id": p, "title": f"园区{p}跟进",
+            })
+            self.assertEqual(r.status_code, 200, r.text)
+            created[p] = r.json()["id"]
+        # 新建任务不允许填写过去日期，在隔离测试库中模拟到期。
+        with SessionLocal() as db:
+            for p, action_id in created.items():
+                db.get(OperatingAction, action_id).due_date = dt.date.today() - dt.timedelta(days=p)
+            db.commit()
+        for p in (1, 2, None):
+            actions = fetch("actions", p)["items"]
+            ids = {item["id"] for item in actions}
+            self.assertTrue(all(item["is_creator"] for item in actions
+                                if item["id"] in created.values()))
+            if p:
+                self.assertTrue(all(item["park_id"] == p for item in actions))
+                self.assertIn(created[p], ids)
+                self.assertNotIn(created[3 - p], ids)
+            else:
+                self.assertTrue(set(created.values()) <= ids)
+            after = fetch("sla-summary", p)
+            for key in ("open_total", "overdue", "overdue_without_urge"):
+                self.assertEqual(after[key] - before[p][key], 1 if p else 2)
+        other_view = fetch("actions", 1, manager)["items"]
+        self.assertFalse(next(t for t in other_view if t["id"] == created[1])["is_creator"])
+        for endpoint in ("actions", "sla-summary"):
+            r = self.client.get(root + endpoint, headers=manager, params={"park_id": 2})
+            self.assertEqual(r.status_code, 403, r.text)
 
     def check_project_change(self):
         admin, manager, pm = (self.login(u) for u in ("admin", "p1_manager", "p1_pm"))

@@ -31,21 +31,84 @@
     background: rgba(148, 163, 184, 0.36);
   }
 
-  /* 数字统一使用等宽字体，避免指标跳动时宽度抖动 */
-  .font-num {
-    font-variant-numeric: tabular-nums;
+  :focus-visible {
+    outline: 2px solid #76b9ff;
+    outline-offset: 3px;
+  }
+  select option {
+    @apply bg-nav-panel text-slate-100;
+  }
+  ::selection { background-color: rgb(64 132 251 / 45%); }
+}
+
+@layer components {
+  .login-shell {
+    background:
+      radial-gradient(ellipse at 28% 60%, #113564 0%, transparent 49%),
+      radial-gradient(ellipse at 90% 14%, #12294e 0%, transparent 44%),
+      #070f1f;
+  }
+
+  .workspace {
+    background: radial-gradient(ellipse at 35% 0%, #112443 0%, transparent 48%), #080f1e;
+  }
+
+  .park-overlay::backdrop {
+    background: rgb(2 8 20 / 66%);
+    backdrop-filter: blur(4px);
+  }
+
+  .page-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .page-actions {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .page-description {
+    grid-column: 1;
+  }
+  .page-actions > button:only-child {
+    border: 1px solid rgb(148 163 184 / 18%);
+    background-color: rgb(148 163 184 / 6%);
+  }
+  @media (max-width: 760px) {
+    .page-description { grid-area: 2 / 1 / 3 / -1; }
+    .page-actions { grid-area: 1 / 2 / 2 / 3; }
+    .page-heading:has(.page-actions > :is(:not(button), :nth-child(2))) {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .page-description { order: 1; }
+    .page-actions { order: 2; }
+    .workspace main .grid:has(> .metric) { gap: .75rem; }
+  }
+
+  .metric {
+    container-type: inline-size;
+  }
+
+  /* 金额和单位共用卡片宽度。按容器调整字号，避免挤成两行。 */
+  .metric-value {
+    font-size: clamp(21px, 19cqi, 29px);
+    line-height: 1.16;
+    letter-spacing: -.025em;
+    overflow-wrap: anywhere;
+  }
+
+  .metric-value[data-long="true"] {
+    font-size: clamp(15px, 16cqi, 27px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
   }
 }
 
 @layer utilities {
-  /* Tailwind 默认不含 white/8 这类低比例透明度，这里补齐常用档位 */
-  .border-white\/8 {
-    border-color: rgba(255, 255, 255, 0.08);
-  }
-  .bg-white\/8 {
-    background-color: rgba(255, 255, 255, 0.08);
-  }
-  .bg-white\/6 {
-    background-color: rgba(255, 255, 255, 0.06);
-  }
+  .font-num { font-variant-numeric: tabular-nums; }
 }

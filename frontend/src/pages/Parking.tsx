@@ -99,7 +99,7 @@ export default function Parking() {
     <div className="space-y-5">
       <PageHeader
         title="停车与通行"
-        desc="车位资源、车辆构成、门禁通行与访客管理，全部由后端实时统计。"
+        desc="查看车位使用、车辆通行和访客登记情况。"
         demo
         extra={<Btn variant="ghost" onClick={() => overview.reload()}>刷新</Btn>}
       />

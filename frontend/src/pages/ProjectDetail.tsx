@@ -12,6 +12,7 @@
  */
 import { useMemo, useState } from 'react'
 import { useAuth } from '@/context/AuthContext'
+import { ArrowLeft, CalendarDays, HeartPulse, RefreshCw } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { projectApi, projectChangeApi } from '@/api/modules'
 import { ApiException } from '@/api/client'
@@ -93,7 +94,7 @@ export default function ProjectDetail() {
     <div className="space-y-5">
       <PageHeader
         title={
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
             {p.project_name}
             <Tag tone={METHOD_TONE[p.management_method] ?? 'muted'}>
               {p.management_method_name ?? p.management_method}
@@ -109,16 +110,16 @@ export default function ProjectDetail() {
         extra={
           <div className="flex items-center gap-2">
             <Btn variant="ghost" onClick={() => { detail.reload(); gantt.reload(); evm.reload() }}>
-              刷新
+              <RefreshCw size={14} /> 刷新
             </Btn>
-            <Link to="/projects">
-              <Btn variant="ghost">返回列表</Btn>
+            <Link to="/projects" className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/6 px-3 py-2 text-[13px] text-slate-200 hover:bg-white/10">
+              <ArrowLeft size={14} /> 返回列表
             </Link>
           </div>
         }
       />
 
-      <Segmented value={tab} onChange={(v) => setTab(v as Tab)} options={tabs} />
+      <div><Segmented value={tab} onChange={(v) => setTab(v as Tab)} options={tabs} /></div>
 
       {tab === 'overview' && (
         <OverviewTab detail={detail.data} diag={diag} gantt={gantt.data} evm={evm.data?.evm} />
@@ -143,6 +144,23 @@ export default function ProjectDetail() {
 }
 
 /* ------------------------------------------------------------ 概况 */
+
+const healthLabels: Record<string, { text: string; tone: string }> = {
+  GREEN: { text: '正常', tone: 'ok' },
+  YELLOW: { text: '需关注', tone: 'warn' },
+  RED: { text: '需介入', tone: 'danger' },
+}
+
+function diagnosisText(key: string, item: AnyRow) {
+  if (item.data_sufficient === false) return item.conclusion ?? '暂无足够数据'
+  switch (key) {
+    case 'schedule': return `实际进度 ${fmt(item.actual_progress, 1)}% · 计划 ${fmt(item.planned_progress, 1)}%`
+    case 'cost': return `预算执行率 ${fmt(item.execution_rate, 1)}%`
+    case 'risk': return `重大风险 ${item.summary?.CRITICAL ?? 0} 项 · 高风险 ${item.summary?.HIGH ?? 0} 项`
+    case 'milestone': return item.total ? `已完成 ${item.done} / ${item.total} 项 · 延期 ${item.delayed} 项` : '尚未设置里程碑'
+    default: return item.conclusion ?? '暂无数据'
+  }
+}
 
 function OverviewTab({ detail, diag, gantt, evm }: any) {
   const p = detail?.project ?? {}
@@ -171,10 +189,10 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
   return (
     <div className="space-y-5">
       {/* 核心指标 */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
-        <KpiCard label="总体进度" value={fmt(p.progress, 1)} unit="%" hint={`计划 ${fmt(p.planned_progress, 0)}%`} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <KpiCard label="总体进度" value={fmt(p.progress, 1)} unit="%" hint={`计划 ${fmt(p.planned_progress, 1)}%`} />
         <KpiCard
-          label="进度偏差" value={fmt(p.progress_variance, 1)} unit="%"
+          label="进度偏差" value={fmt(p.progress_variance, 1)} unit="个百分点"
           tone={Number(p.progress_variance) < -5 ? 'risk' : 'ok'}
           hint="实际 − 计划"
         />
@@ -191,7 +209,7 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
       </div>
 
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-400">
-        <span>计划完工日 <b className="font-num text-slate-200">{p.planned_end_date ?? '—'}</b></span>
+        <span className="flex items-center gap-1.5"><CalendarDays size={14} />计划完工日 <b className="font-num text-slate-200">{p.planned_end_date ?? '—'}</b></span>
         <span>基线完工日 <b className="font-num text-slate-200">{p.baseline_end_date ?? '—'}</b></span>
       </div>
 
@@ -199,12 +217,14 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
       {diag && (
         <Panel
           title="项目健康诊断"
-          subtitle={`健康度：${diag.health ?? '—'}${diag.data_sufficient === false ? '（数据不足）' : ''}`}
-          icon={<span className="text-base">AI</span>}
+          extra={<Tag tone={healthLabels[diag.health]?.tone}>{healthLabels[diag.health]?.text ?? '尚未评估'}</Tag>}
+          icon={<HeartPulse size={18} />}
         >
           {diag.conclusion && (
             <p className="mb-4 rounded-lg border border-white/8 bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-slate-200">
-              {diag.conclusion}
+              {diag.signals?.length
+                ? diag.signals.map((signal: AnyRow) => signal.text?.replace(/。$/, '')).filter(Boolean).join('。') + '。'
+                : diag.conclusion}
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -220,18 +240,14 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
                 <div key={key} className="rounded-lg border border-white/8 bg-white/[0.03] p-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <span className="text-xs font-medium text-slate-300">{label}</span>
-                    {s.level && (
-                      <Tag tone={RISK_TONE[s.level] ?? (s.level === 'GOOD' ? 'ok' : 'muted')}>
-                        {s.level}
-                      </Tag>
-                    )}
+                    {diag.signals?.some((signal: AnyRow) => signal.type === label) && <Tag tone="warn">关注</Tag>}
                   </div>
-                  <p className="text-[11px] leading-relaxed text-slate-400">
-                    {s.text ?? s.conclusion ?? s.detail ?? '—'}
+                  <p className="text-[13px] leading-relaxed text-slate-100">
+                    {diagnosisText(key, s)}
                   </p>
                   {s.basis && (
-                    <p className="mt-1.5 border-t border-white/6 pt-1.5 text-[10px] text-slate-600">
-                      口径：{s.basis}
+                    <p className="mt-2 border-t border-white/6 pt-2 text-xs leading-relaxed text-slate-500">
+                      {s.basis}
                     </p>
                   )}
                 </div>
@@ -340,7 +356,7 @@ function OverviewTab({ detail, diag, gantt, evm }: any) {
       {/* EVM 摘要 */}
       {evm && (
         <Panel title="挣值分析摘要" subtitle={evm.basis ? '' : 'EV / PV / AC 由后端基于 WBS 与成本台账计算'}>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <KpiCard label="CPI 成本绩效" value={fmt(evm.cpi, 3)}
               tone={Number(evm.cpi) >= 1 ? 'ok' : 'risk'} hint="EV ÷ AC，≥1 为成本节约" />
             <KpiCard label="SPI 进度绩效" value={fmt(evm.spi, 3)}
@@ -639,7 +655,7 @@ function EvmTab({ data, loading, error, onRetry }: any) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
         <KpiCard label="EV 挣值" value={wan(e.ev)} unit="元" hint="已完成工作的预算价值" />
         <KpiCard label="PV 计划值" value={wan(e.pv)} unit="元" hint="计划完成工作的预算" />
         <KpiCard label="AC 实际成本" value={wan(e.ac)} unit="元" hint="实际发生的成本" />

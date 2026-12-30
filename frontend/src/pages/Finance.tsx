@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   Btn, DataTable, EmptyState, ErrorState, Field, KpiCard, Loading,
   PageHeader, Panel, ProgressBar, Tag, inputCls,
+  Pagination,
 } from '@/components/ui'
 import { Chart, barOption, lineOption, pieOption, rankBarOption } from '@/components/Charts'
 
@@ -159,8 +160,8 @@ export default function Finance() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="财务与收费"
-        desc="应收、实收、欠费账龄与收缴率，全部由后端基于账单台账实时聚合。"
+        title="财务与账单"
+        desc="核对应收和实收金额，按欠费账龄安排催收。"
         demo
       />
 
@@ -267,9 +268,7 @@ export default function Finance() {
         subtitle={`共 ${total} 笔账单`}
         extra={
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</Btn>
-            <span className="font-num text-xs text-slate-500">{page} / {pages}</span>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>下一页</Btn>
+            <Pagination page={page} pages={pages} onChange={setPage} />
           </div>
         }
       >
